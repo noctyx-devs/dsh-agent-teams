@@ -29,9 +29,23 @@ var VIEW_TREE="tree";
 var VIEW_FLOW="flow";
 /** The third reading: the shipped roster, a reference surface. */
 var VIEW_ROSTER="roster";
+/** The fourth reading: how the team actually coordinates. */
+var VIEW_COORD="coord";
 /** The avatar tile is the agent's team colour at low alpha, the edge higher. */
 var AVATAR_TINT_ALPHA=0.16;
 var AVATAR_EDGE_ALPHA=0.44;
+/** How many peer messages one agent's fold keeps for excerpts and times. */
+var MAX_PEER_LOG=200;
+/** How many escalation rows the log draws before it reports the rest. */
+var MAX_ESCALATIONS=20;
+/** Characters kept of one escalation message, before it is elided. */
+var EXCERPT_CHARS=120;
+/** How many contract-graph tasks are drawn before the rest are reported. */
+var MAX_GRAPH_TASKS=24;
+/** The name a teammate's message must target to count as an escalation. */
+var MASTER_TARGET="lead";
+/** The share of all traffic the master must carry to be called dominant. */
+var DOMINANT_SHARE=0.6;
 /** Mints a DOM id per mounted panel, so two retained panes never share one. */
 var panelSeq=0;
 
@@ -443,6 +457,85 @@ var CSS=`
 .dsh-tf-rkey{opacity:.8}
 
 /* ------------------------------------------------------------------ *
+ * Roster density.
+ *
+ * A live agent keeps the full card. Every other agent collapses to one row:
+ * avatar, name, kind and a single line of its vibe, and that row is the
+ * button that expands it. The expansion state belongs to the row, so opening
+ * one agent never moves another, and a live card is never collapsed.
+ * ------------------------------------------------------------------ */
+.dsh-tf-rentry{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-tf-rfacts{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dsh-tf-rrow{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:6px 9px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);border-left:2px solid var(--dsh-tf-team,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dsh-tf-rrow:hover,.dsh-tf-rrow:focus-visible{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-rrow:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-tf-rrow .dsh-tf-avatar{width:22px;height:22px;border-radius:6px}
+.dsh-tf-rrow .dsh-tf-avatarglyph{font-size:12px}
+.dsh-tf-rrownames{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:0}
+.dsh-tf-rrowvibe{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-rchev{flex:none;font-size:9px;line-height:1;color:var(--dsw-alias-label-secondary)}
+/* Open: the row keeps its identity, and the facts appear beneath it. */
+.dsh-tf-rentry[data-open="true"] .dsh-tf-rrowvibe{display:none}
+/* The live card's own Details control, so the detail area is reachable by
+   keyboard as well as by hover. */
+.dsh-tf-rdet{flex:none;appearance:none;margin:0;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:9.5px;line-height:15px;padding:0 6px;cursor:pointer}
+.dsh-tf-rdet:hover,.dsh-tf-rdet:focus-visible{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
+.dsh-tf-rdet:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+
+/* Cost and duration. Hidden until the card is hovered, its Details button is
+   pressed, or a compact row is expanded, so the roster stays quiet. */
+.dsh-tf-rdetail{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary);opacity:0;max-height:0;overflow:hidden}
+.dsh-tf-rcard:hover .dsh-tf-rdetail,.dsh-tf-rcard[data-open="true"] .dsh-tf-rdetail,.dsh-tf-rentry[data-open="true"] .dsh-tf-rdetail{opacity:1;max-height:140px}
+.dsh-tf-rtok{color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}
+.dsh-tf-rnote{color:var(--dsw-alias-label-secondary);font-style:italic}
+
+/* ------------------------------------------------------------------ *
+ * Coordination.
+ *
+ * Three stacked readings of how the team works: who messaged whom, what
+ * reached the master, and which tasks are interfaces between workstreams.
+ * The third is always a diagram, never a list.
+ * ------------------------------------------------------------------ */
+.dsh-tf-coord{display:flex;flex-direction:column;gap:16px;min-width:0}
+.dsh-tf-csec{display:flex;flex-direction:column;gap:7px;min-width:0}
+.dsh-tf-ctitle{margin:0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-cnote{margin:0;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-clist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+/* One peer-message row: from, arrow, to, count, most recent time. */
+.dsh-tf-crow{display:flex;align-items:center;gap:8px;min-width:0;padding:4px 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+/* The master's row, when it carries most of the traffic: the one fact this
+   surface exists to make visible at a glance. */
+.dsh-tf-crow[data-dominant="true"]{border-color:var(--dsw-alias-state-warn-primary);background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-cpath{display:inline-flex;align-items:baseline;gap:5px;min-width:0;flex:1}
+.dsh-tf-cfrom,.dsh-tf-cto{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
+.dsh-tf-cfrom{font-weight:600}
+.dsh-tf-cto{color:var(--dsw-alias-label-secondary)}
+.dsh-tf-carrow{flex:none;font-size:10px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-cflag{flex:none;padding:0 5px;border-radius:999px;border:1px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);font-size:9.5px;line-height:14px;letter-spacing:.05em;text-transform:uppercase}
+.dsh-tf-cnum{flex:none;min-width:22px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums}
+.dsh-tf-ctime{flex:none;font-size:10.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+/* One escalation: who sent it, what it said, and when. */
+.dsh-tf-cesc{display:flex;flex-direction:column;gap:2px;min-width:0;padding:5px 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);border-left:2px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.dsh-tf-cescol{display:flex;align-items:baseline;gap:6px;min-width:0}
+.dsh-tf-cescfrom{font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-tf-cesctext{margin:0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+/* The contract graph: HTML nodes over a measured SVG edge layer, exactly as
+   the flow view draws its tree. */
+.dsh-tf-cgraph{position:relative;display:flex;flex-direction:column;gap:12px;min-width:0}
+.dsh-tf-clevel{position:relative;z-index:1;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.dsh-tf-cnode{position:relative;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:150px;min-height:44px;padding:5px 7px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+/* An interface: a task other work waits on, or whose own text names one. */
+.dsh-tf-cnode[data-contract="true"]{border:3px double var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-cnodebody{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.dsh-tf-cnodetitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600}
+.dsh-tf-cnodeowner{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9.5px;color:var(--dsw-alias-label-secondary)}
+/* The same status colours the task strip and the diagram already use. */
+.dsh-tf-cnode-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
+.dsh-tf-cnode-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary)}
+.dsh-tf-cnode-dot[data-status="inProgress"]{background:var(--dsw-alias-brand-primary)}
+.dsh-tf-cnode-dot[data-status="blocked"]{background:var(--dsw-alias-state-warn-primary)}
+
+/* ------------------------------------------------------------------ *
  * Motion.
  *
  * Every animated rule and every @keyframes lives inside the reduced-motion
@@ -508,6 +601,11 @@ var CSS=`
   /* 8. Roster cards reuse the diagram's rise, staggered by position. The
      keyframes are the ones above, so nothing new is introduced. */
   .dsh-tf-rcard{animation:dsh-tf-rise .3s cubic-bezier(.22,.61,.36,1) both}
+
+  /* 9. The roster's detail area eases open. The reveal itself is the hover,
+     the Details button or the row's expansion, all of which are outside the
+     guard; only the interpolation lives here. */
+  .dsh-tf-rdetail{transition:opacity .18s ease,max-height .18s ease}
 }
 
 /* Reduced motion: the same diagram, no movement at all. */
@@ -539,6 +637,7 @@ var en={
   "view.tree":"Tree",
   "view.flow":"Flow",
   "view.roster":"Roster",
+  "view.coord":"Coordination",
   "view.aria":"Diagram view",
   "roster.aria":"Agent roster",
   "roster.summary":"{teams} teams · {members} members",
@@ -548,6 +647,28 @@ var en={
   "roster.kind.member":"Member",
   "roster.tools":"Tools",
   "roster.spawns":"Spawns",
+  "roster.details":"Details",
+  "roster.details.hide":"Hide",
+  "roster.duration":"Duration",
+  "roster.duration.none":"not tracked",
+  "roster.tokens.value":"{count} tokens",
+  "roster.tokens.none":"token cost not tracked",
+  "roster.tokens.detail":"input {input} · output {output} · cache read {read} · cache write {write}",
+  "roster.expand":"Expand {name}",
+  "roster.collapse":"Collapse {name}",
+  "coord.flow.title":"Peer messages",
+  "coord.flow.empty":"No messages between agents yet.",
+  "coord.flow.note":"Counted from live session traffic while this panel has been open.",
+  "coord.flow.flag":"master",
+  "coord.flow.allMaster":"Every message targets the master.",
+  "coord.flow.mostMaster":"Most messages target the master.",
+  "coord.esc.title":"Escalations to the master",
+  "coord.esc.empty":"Nothing has reached the master yet.",
+  "coord.esc.more":"showing {count} of {total}",
+  "coord.graph.title":"Contract graph",
+  "coord.graph.empty":"No tasks on the shared board yet.",
+  "coord.graph.more":"{hidden} more task(s) hidden; showing the first {shown}.",
+  "coord.graph.interface":"interface",
   "level.badge":"L{level}",
   "root.name":"Master",
   "root.role":"Lead session",
@@ -605,6 +726,7 @@ var zh={
   "view.tree":"树状",
   "view.flow":"流程",
   "view.roster":"名册",
+  "view.coord":"协作",
   "view.aria":"图表视图",
   "roster.aria":"代理名册",
   "roster.summary":"{teams} 个团队 · {members} 名成员",
@@ -614,6 +736,28 @@ var zh={
   "roster.kind.member":"成员",
   "roster.tools":"工具",
   "roster.spawns":"可派发",
+  "roster.details":"详情",
+  "roster.details.hide":"收起",
+  "roster.duration":"耗时",
+  "roster.duration.none":"未记录",
+  "roster.tokens.value":"{count} 个 token",
+  "roster.tokens.none":"未跟踪 token 成本",
+  "roster.tokens.detail":"输入 {input} · 输出 {output} · 缓存读 {read} · 缓存写 {write}",
+  "roster.expand":"展开 {name}",
+  "roster.collapse":"收起 {name}",
+  "coord.flow.title":"代理间消息",
+  "coord.flow.empty":"代理之间还没有消息。",
+  "coord.flow.note":"统计自本面板打开期间的实时会话流量。",
+  "coord.flow.flag":"主控",
+  "coord.flow.allMaster":"所有消息都发往主控。",
+  "coord.flow.mostMaster":"大多数消息发往主控。",
+  "coord.esc.title":"上报主控",
+  "coord.esc.empty":"还没有内容到达主控。",
+  "coord.esc.more":"显示 {total} 条中的 {count} 条",
+  "coord.graph.title":"契约图",
+  "coord.graph.empty":"共享任务板上还没有任务。",
+  "coord.graph.more":"另有 {hidden} 个任务未显示；仅显示前 {shown} 个。",
+  "coord.graph.interface":"接口",
   "level.badge":"L{level}",
   "root.name":"主控",
   "root.role":"主会话",
@@ -666,6 +810,38 @@ function asArray(value){return Array.isArray(value)?value:[]}
 function valuesOf(snapshot){return snapshot!==undefined&&snapshot!==null&&snapshot.values!==undefined?snapshot.values:undefined}
 
 function isNonEmptyString(value){return typeof value==="string"&&value!==""}
+
+/**
+ * One Session's own token usage, as the `tokenUsage` projection reports it.
+ *
+ * The four buckets are disjoint and provider-reported, so their sum is what
+ * that Session's own log has consumed. It is deliberately read per Session: a
+ * parent-only ledger records subagent spend as zero, because the spend lives in
+ * the children's logs.
+ * @param values - One Session's projection values.
+ * @returns `{total,input,output,cacheRead,cacheWrite}`, or undefined when the
+ *   projection carries no usage at all.
+ */
+function tokenUsageOf(values){
+  if(values===undefined||values===null)return undefined;
+  var usage=values.tokenUsage;
+  if(usage===undefined||usage===null)return undefined;
+  var input=typeof usage.uncachedInputTokens==="number"&&isFinite(usage.uncachedInputTokens)?usage.uncachedInputTokens:0;
+  var output=typeof usage.outputTokens==="number"&&isFinite(usage.outputTokens)?usage.outputTokens:0;
+  var cacheRead=typeof usage.cacheReadTokens==="number"&&isFinite(usage.cacheReadTokens)?usage.cacheReadTokens:0;
+  var cacheWrite=typeof usage.cacheWriteTokens==="number"&&isFinite(usage.cacheWriteTokens)?usage.cacheWriteTokens:0;
+  var total=input+output+cacheRead+cacheWrite;
+  if(total<=0)return undefined;
+  return {total:total,input:input,output:output,cacheRead:cacheRead,cacheWrite:cacheWrite};
+}
+
+/** A token count at a glance: exact below ten thousand, then rounded. */
+function formatTokenCount(total){
+  if(total>=1000000)return (Math.round(total/100000)/10)+"M";
+  if(total>=10000)return Math.round(total/1000)+"k";
+  if(total>=1000)return (Math.round(total/100)/10)+"k";
+  return String(total);
+}
 
 /** Whether the user is composing text right now, so a reveal must not take focus. */
 function userIsTyping(){
@@ -836,12 +1012,60 @@ function taskView(task,t){
  * ------------------------------------------------------------------ */
 
 function emptyActivity(){
-  return {tool:undefined,args:undefined,toolState:"none",text:undefined,turnOpen:false,failed:false,updatedAt:0};
+  // `messages` and `messageCounts` are the peer-message fold: the coordination
+  // view reads them, and nothing else in the panel does. `messages` is bounded
+  // so a long-running agent cannot grow it without limit; `messageCounts` keeps
+  // the per-target totals exact even after the log has rolled.
+  return {tool:undefined,args:undefined,toolState:"none",text:undefined,turnOpen:false,failed:false,updatedAt:0,messages:[],messageCounts:Object.create(null)};
 }
 
 function shortText(text){
   var value=String(text===undefined||text===null?"":text).replace(/\s+/g," ").trim();
   return value.length>110?value.slice(0,107)+"…":value;
+}
+
+/** One message's text, collapsed to a single line and elided at `limit`. */
+function excerptOf(text,limit){
+  var value=String(text===undefined||text===null?"":text).replace(/\s+/g," ").trim();
+  return value.length>limit?value.slice(0,limit-1)+"…":value;
+}
+
+/** A tool call's arguments as an object, whether they arrived as JSON or not. */
+function parseArguments(args){
+  if(typeof args==="string"){
+    try{
+      var parsed=JSON.parse(args);
+      return parsed!==null&&typeof parsed==="object"?parsed:undefined;
+    }catch(error){return undefined}
+  }
+  return args!==undefined&&args!==null&&typeof args==="object"?args:undefined;
+}
+
+/**
+ * One `send_message` call, folded into the sender's own log.
+ *
+ * The target is the call's `agent` argument and the excerpt is its `message`
+ * argument. A call that names no target is not a peer message and is dropped.
+ * @param state - The sender's activity state, mutated in place.
+ * @param event - The `tool/call` event.
+ */
+function recordPeerMessage(state,event){
+  var data=event.data===undefined||event.data===null?{}:event.data;
+  if(String(data.name===undefined||data.name===null?"":data.name).toLowerCase()!=="send_message")return;
+  var parsed=parseArguments(data.arguments);
+  if(parsed===undefined)return;
+  if(!isNonEmptyString(parsed.agent))return;
+  var to=parsed.agent.trim();
+  if(to==="")return;
+  var time=event.time||Date.now();
+  var counts=state.messageCounts;
+  var entry=counts[to];
+  if(entry===undefined){entry={count:0,last:0};counts[to]=entry}
+  entry.count+=1;
+  if(time>entry.last)entry.last=time;
+  var log=state.messages;
+  log.push({to:to,text:isNonEmptyString(parsed.message)?parsed.message:"",time:time});
+  if(log.length>MAX_PEER_LOG)log.splice(0,log.length-MAX_PEER_LOG);
 }
 
 function applyActivityEvent(state,event){
@@ -853,6 +1077,7 @@ function applyActivityEvent(state,event){
     state.args=data.arguments;
     state.toolState="running";
     state.updatedAt=event.time||Date.now();
+    recordPeerMessage(state,event);
     return;
   }
   if(type==="tool/result"){
@@ -1091,6 +1316,19 @@ function buildModel(list,statuses,sessionId,t,activity){
   var rootIdentity=rootValues===undefined?null:rootValues.subagent;
   var rootActivity=activity===undefined?undefined:activity.stateOf(rootId);
 
+  // The two readings the coordination view needs. The contract graph needs the
+  // raw board tasks, because `taskView` deliberately drops `blockedBy`,
+  // `writeScopes` and `description`; and each agent's token figure is its own
+  // Session's `tokenUsage` projection, read from the same snapshot the rest of
+  // the model comes from.
+  var usageById=Object.create(null);
+  var usageIds=[rootId];
+  for(var usageIndex=0;usageIndex<teams.length;usageIndex++)usageIds.push(teams[usageIndex].id);
+  for(var usageCursor=0;usageCursor<usageIds.length;usageCursor++){
+    var usage=tokenUsageOf(valuesOf(projections[usageIds[usageCursor]]));
+    if(usage!==undefined)usageById[usageIds[usageCursor]]=usage;
+  }
+
   return {
     rootId:rootId,
     rootIsCurrent:rootId===sessionId,
@@ -1105,6 +1343,8 @@ function buildModel(list,statuses,sessionId,t,activity){
     teamsActive:teams.filter(function(team){return team.status==="running"}).length,
     tasksTotal:tasks.length,
     tasksDone:tasks.filter(function(task){return task.status==="completed"}).length,
+    boardTasks:tasks,
+    usageById:usageById,
     enabled:enabled,
     hasBoard:board!==undefined&&board!==null,
     failure:failure,
@@ -1373,6 +1613,181 @@ function rosterLiveOf(model,id,t){
   for(index=0;index<teams.length;index++)if(teams[index].name===id)return nodeDataOf({team:teams[index]},model,t);
   if(id===model.rootName)return nodeDataOf({team:undefined},model,t);
   return undefined;
+}
+
+/* ------------------------------------------------------------------ *
+ * Coordination: who messaged whom, what reached the master, and which
+ * tasks are interfaces between workstreams.
+ *
+ * The first two read the peer-message fold the activity store keeps per
+ * Session; the third reads the board projection. Nothing here polls and
+ * nothing here writes: all three are pure functions over data the panel
+ * already holds.
+ * ------------------------------------------------------------------ */
+
+/** A message target as it is compared: trimmed and case-folded. */
+function normalizeTarget(value){return String(value===undefined||value===null?"":value).trim().toLowerCase()}
+
+/** A wall-clock time as `hh:mm:ss`, or an empty string when there is none. */
+function clockOf(ms){
+  if(typeof ms!=="number"||!isFinite(ms)||ms<=0)return "";
+  var date=new Date(ms);
+  var pad=function(value){return value<10?"0"+value:String(value)};
+  return pad(date.getHours())+":"+pad(date.getMinutes())+":"+pad(date.getSeconds());
+}
+
+/** The Sessions whose traffic the coordination surfaces read. */
+function coordinationSessionsOf(model){
+  var sessions=[{id:model.rootId,name:model.rootName}];
+  var teams=asArray(model.teams);
+  for(var index=0;index<teams.length;index++){
+    if(teams[index].external)continue;
+    sessions.push({id:teams[index].id,name:teams[index].name});
+  }
+  return sessions;
+}
+
+/**
+ * The peer-message flow and the escalation log, in one pass.
+ *
+ * Counts come from the fold's per-target totals, so they stay exact after the
+ * excerpt log has rolled; the excerpts and the times come from the log itself.
+ * @param model - One model cut from `buildModel`.
+ * @param store - The activity store, or null when the live stream is unavailable.
+ * @returns `{flow, escalations, total, masterCount, dominant, allToMaster}`.
+ */
+function coordinationOf(model,store){
+  var master=Object.create(null);
+  master[normalizeTarget(MASTER_TARGET)]=true;
+  if(isNonEmptyString(model.rootName))master[normalizeTarget(model.rootName)]=true;
+  var rows=Object.create(null);
+  var escalations=[];
+  var total=0;
+  var masterCount=0;
+  var sessions=coordinationSessionsOf(model);
+  for(var index=0;index<sessions.length;index++){
+    var session=sessions[index];
+    var state=store===undefined||store===null||typeof store.stateOf!=="function"?undefined:store.stateOf(session.id);
+    if(state===undefined||state===null)continue;
+    var counts=state.messageCounts===undefined||state.messageCounts===null?{}:state.messageCounts;
+    var targets=Object.keys(counts);
+    for(var targetIndex=0;targetIndex<targets.length;targetIndex++){
+      var target=targets[targetIndex];
+      var entry=counts[target];
+      if(entry===undefined||entry===null||entry.count<=0)continue;
+      var key=session.id+"\u0000"+target;
+      rows[key]={key:key,fromId:session.id,from:session.name,to:target,count:entry.count,last:entry.last,master:master[normalizeTarget(target)]===true};
+      total+=entry.count;
+      if(master[normalizeTarget(target)]===true)masterCount+=entry.count;
+    }
+    var log=asArray(state.messages);
+    for(var logIndex=0;logIndex<log.length;logIndex++){
+      var message=log[logIndex];
+      if(message===undefined||message===null)continue;
+      if(master[normalizeTarget(message.to)]!==true)continue;
+      escalations.push({key:session.id+"\u0000"+logIndex,fromId:session.id,from:session.name,to:message.to,text:excerptOf(message.text,EXCERPT_CHARS),time:message.time});
+    }
+  }
+  var flow=Object.keys(rows).map(function(key){return rows[key]});
+  flow.sort(function(a,b){
+    if(b.count!==a.count)return b.count-a.count;
+    if(a.from!==b.from)return a.from<b.from?-1:1;
+    return a.to<b.to?-1:a.to>b.to?1:0;
+  });
+  escalations.sort(function(a,b){return b.time-a.time});
+  var share=total===0?0:masterCount/total;
+  return {
+    flow:flow,
+    escalations:escalations,
+    total:total,
+    masterCount:masterCount,
+    dominant:total>0&&share>=DOMINANT_SHARE,
+    allToMaster:total>0&&masterCount===total
+  };
+}
+
+/** The words that make a task's own text read as an interface. */
+var CONTRACT_WORDS=/\b(interface|contract|api|schema|protocol|hand-?off|handoff|boundary|between|expose|exposes|exposed|wire)\b/i;
+
+/**
+ * Whether a task is a contract: an interface between two workstreams.
+ *
+ * A task that other tasks are `blockedBy` is one by construction, because it is
+ * the hand-off point. Otherwise the task's own subject and description have to
+ * name an interface.
+ * @param task - One raw board task.
+ * @param dependents - How many other tasks wait on it.
+ * @returns Whether the node gets the interface border.
+ */
+function isContractTask(task,dependents){
+  if(dependents>0)return true;
+  var text=(isNonEmptyString(task.subject)?task.subject:"")+" "+(isNonEmptyString(task.description)?task.description:"");
+  return CONTRACT_WORDS.test(text);
+}
+
+/**
+ * The contract graph: tasks as nodes, `blockedBy` as edges.
+ *
+ * Depth is the longest chain of blockers above a task, so one row per level is
+ * a topological order and every edge points down. A cycle is broken at the
+ * repeat rather than rejected, because a board that briefly disagrees with
+ * itself should still draw.
+ * @param tasks - The raw `agentTeam` board tasks.
+ * @returns `{nodes, edges, hidden, total}`.
+ */
+function contractGraphOf(tasks){
+  var live=[];
+  var list=asArray(tasks);
+  for(var index=0;index<list.length;index++){
+    var task=list[index];
+    if(task===undefined||task===null||!isNonEmptyString(task.id))continue;
+    if(task.status==="deleted")continue;
+    live.push(task);
+  }
+  var byId=Object.create(null);
+  for(var byIndex=0;byIndex<live.length;byIndex++)byId[live[byIndex].id]=live[byIndex];
+  var dependents=Object.create(null);
+  for(var taskIndex=0;taskIndex<live.length;taskIndex++){
+    var blockers=asArray(live[taskIndex].blockedBy);
+    for(var blockerIndex=0;blockerIndex<blockers.length;blockerIndex++){
+      if(byId[blockers[blockerIndex]]===undefined)continue;
+      dependents[blockers[blockerIndex]]=(dependents[blockers[blockerIndex]]===undefined?0:dependents[blockers[blockerIndex]])+1;
+    }
+  }
+  var depthOf=Object.create(null);
+  var onStack=Object.create(null);
+  var depth=function(id){
+    if(depthOf[id]!==undefined)return depthOf[id];
+    if(onStack[id]===true)return 0;
+    onStack[id]=true;
+    var best=0;
+    var own=asArray(byId[id].blockedBy);
+    for(var ownIndex=0;ownIndex<own.length;ownIndex++){
+      if(byId[own[ownIndex]]===undefined)continue;
+      var candidate=depth(own[ownIndex])+1;
+      if(candidate>best)best=candidate;
+    }
+    onStack[id]=false;
+    depthOf[id]=best;
+    return best;
+  };
+  var nodes=live.map(function(task,order){
+    return {id:task.id,task:task,depth:depth(task.id),order:order,dependents:dependents[task.id]===undefined?0:dependents[task.id]};
+  });
+  nodes.sort(function(a,b){return a.depth-b.depth||a.order-b.order});
+  var shown=nodes.slice(0,MAX_GRAPH_TASKS);
+  var shownIds=Object.create(null);
+  for(var shownIndex=0;shownIndex<shown.length;shownIndex++)shownIds[shown[shownIndex].id]=true;
+  var edges=[];
+  for(var edgeIndex=0;edgeIndex<shown.length;edgeIndex++){
+    var node=shown[edgeIndex];
+    var waits=asArray(node.task.blockedBy);
+    for(var waitIndex=0;waitIndex<waits.length;waitIndex++){
+      if(shownIds[waits[waitIndex]]!==true)continue;
+      edges.push({key:waits[waitIndex]+"->"+node.id,from:waits[waitIndex],to:node.id,state:taskDisplayStatus(node.task),depth:node.depth});
+    }
+  }
+  return {nodes:shown,edges:edges,hidden:nodes.length-shown.length,total:nodes.length};
 }
 
 /* ------------------------------------------------------------------ *
@@ -1649,10 +2064,69 @@ function RosterAvatar(props){
 }
 
 /**
+ * The cost and duration readout: what one agent cost in wall-clock and tokens.
+ *
+ * Duration is the child's own `subagentTiming`, formatted by the same helper the
+ * diagram uses. The token figure is the agent's own Session `tokenUsage`
+ * projection — its own ledger, not its parent's, which records subagent spend as
+ * zero. When a projection carries no value the area says so rather than
+ * inventing a number.
+ */
+function RosterDetail(props){
+  var t=props.t;
+  var live=props.live;
+  var usage=props.usage;
+  var duration=live===undefined?undefined:activityDuration(live.timing,props.status,props.now);
+  var tokenTitle=usage===undefined?undefined:t("roster.tokens.detail",{
+    input:formatTokenCount(usage.input),
+    output:formatTokenCount(usage.output),
+    read:formatTokenCount(usage.cacheRead),
+    write:formatTokenCount(usage.cacheWrite)
+  });
+  return jsxs("div",{className:"dsh-tf-rdetail",children:[
+    jsxs("span",{className:"dsh-tf-rmetaitem",children:[
+      jsx("span",{className:"dsh-tf-rkey",children:t("roster.duration")},"key"),
+      jsx("span",{className:"dsh-tf-rdur",children:duration===undefined?t("roster.duration.none"):formatDuration(duration,t)},"value")
+    ]},"duration"),
+    jsxs("span",{className:"dsh-tf-rmetaitem",title:tokenTitle,children:[
+      jsx("span",{className:usage===undefined?"dsh-tf-rnote":"dsh-tf-rtok",children:usage===undefined?t("roster.tokens.none"):t("roster.tokens.value",{count:formatTokenCount(usage.total)})},"value")
+    ]},"tokens")
+  ]},"detail");
+}
+
+/** What one roster entry says about itself: its purpose, its tools, its cost. */
+function RosterFacts(props){
+  var entry=props.entry;
+  var t=props.t;
+  var live=props.live;
+  var status=props.status;
+  var spawns=asArray(entry.spawns);
+  return jsxs("div",{className:"dsh-tf-rfacts",children:[
+    jsx("p",{className:"dsh-tf-rvibe",children:entry.vibe},"vibe"),
+    live===undefined||live.activity===undefined?null:jsx("span",{className:"dsh-tf-activity","data-live":status==="running"?"true":"false",title:live.activity,children:live.activity},"activity"),
+    jsxs("div",{className:"dsh-tf-rmeta",children:[
+      jsxs("span",{className:"dsh-tf-rmetaitem",children:[
+        jsx("span",{className:"dsh-tf-rkey",children:t("roster.tools")},"key"),
+        jsx("span",{className:"dsh-tf-rtools",children:entry.tools},"value")
+      ]},"tools"),
+      spawns.length===0?null:jsxs("span",{className:"dsh-tf-rmetaitem",children:[
+        jsx("span",{className:"dsh-tf-rkey",children:t("roster.spawns")},"key"),
+        jsx("span",{className:"dsh-tf-rspawns",children:spawns.join(", ")},"value")
+      ]},"spawns")
+    ]},"meta"),
+    jsx(RosterDetail,{live:live,status:status,usage:props.usage,now:props.now,t:t},"detail")
+  ]},"facts");
+}
+
+/**
  * One roster entry as a quiet card: avatar, name, what the agent is for, and
  * the tools it may use. A lead also names what it may spawn, and an agent with
  * a Session in this panel carries the diagram's own status treatment, resolved
  * by id from the model rather than from a second source.
+ *
+ * The cost and duration area is hidden until the card is hovered or its own
+ * Details button is pressed, so the roster stays quiet and the readout is still
+ * reachable from the keyboard.
  */
 function RosterCard(props){
   var entry=props.entry;
@@ -1664,43 +2138,85 @@ function RosterCard(props){
   if(accent!==undefined)style["--dsh-tf-team"]=accent;
   var status=live===undefined?undefined:live.status;
   var duration=live===undefined?undefined:activityDuration(live.timing,status,props.now);
-  var spawns=asArray(entry.spawns);
+  var openState=useState(false);
+  var open=openState[0];
+  var setOpen=openState[1];
   var liveBadge=live===undefined?null:jsxs("span",{className:"dsh-tf-rlive",children:[
     jsx(StatusDot,{status:status},"dot"),
     jsx("span",{className:"dsh-tf-status","data-status":status,children:live.statusLabel},"label"),
     duration===undefined?null:jsx("span",{className:"dsh-tf-rdur",children:formatDuration(duration,t)},"duration")
   ]},"live");
-  return jsxs("article",{className:"dsh-tf-rcard","data-kind":kind,style:style,children:[
+  var details=live===undefined?null:jsx("button",{
+    type:"button",
+    className:"dsh-tf-rdet",
+    "aria-expanded":open,
+    onClick:function(){setOpen(!open)},
+    children:open?t("roster.details.hide"):t("roster.details")
+  },"details");
+  return jsxs("article",{className:"dsh-tf-rcard","data-kind":kind,"data-open":open?"true":"false",style:style,children:[
     jsx(RosterAvatar,{color:entry.color,emoji:entry.emoji},"avatar"),
     jsxs("div",{className:"dsh-tf-rbody",children:[
       jsxs("div",{className:"dsh-tf-rnameline",children:[
         jsx("span",{className:"dsh-tf-rname",title:entry.id,children:entry.id},"name"),
         jsx("span",{className:"dsh-tf-rkind",children:t("roster.kind."+kind)},"kind"),
-        liveBadge
+        liveBadge,
+        details
       ]},"nameline"),
-      jsx("p",{className:"dsh-tf-rvibe",children:entry.vibe},"vibe"),
-      live===undefined||live.activity===undefined?null:jsx("span",{className:"dsh-tf-activity","data-live":status==="running"?"true":"false",title:live.activity,children:live.activity},"activity"),
-      jsxs("div",{className:"dsh-tf-rmeta",children:[
-        jsxs("span",{className:"dsh-tf-rmetaitem",children:[
-          jsx("span",{className:"dsh-tf-rkey",children:t("roster.tools")},"key"),
-          jsx("span",{className:"dsh-tf-rtools",children:entry.tools},"value")
-        ]},"tools"),
-        spawns.length===0?null:jsxs("span",{className:"dsh-tf-rmetaitem",children:[
-          jsx("span",{className:"dsh-tf-rkey",children:t("roster.spawns")},"key"),
-          jsx("span",{className:"dsh-tf-rspawns",children:spawns.join(", ")},"value")
-        ]},"spawns")
-      ]},"meta")
+      jsx(RosterFacts,{entry:entry,live:live,status:status,usage:props.usage,now:props.now,t:t},"facts")
     ]},"body")
   ]},"card:"+entry.id);
+}
+
+/**
+ * One roster entry, at the density its liveness earns.
+ *
+ * An agent with a Session in this panel renders the full card, and never
+ * collapses. Every other agent renders one compact row — avatar, name, kind and
+ * a single line of its vibe — and that row is the button that expands it. The
+ * expansion state is this row's own, so opening one agent never moves another.
+ */
+function RosterEntry(props){
+  var entry=props.entry;
+  var t=props.t;
+  var live=props.live;
+  var openState=useState(false);
+  var open=openState[0];
+  var setOpen=openState[1];
+  if(live!==undefined){
+    return jsx(RosterCard,{entry:entry,live:live,usage:props.usage,t:t,now:props.now,delay:props.delay},"card");
+  }
+  var accent=hexToRgba(rosterPalette[entry.color],AVATAR_EDGE_ALPHA);
+  var style={animationDelay:(props.delay===undefined?0:props.delay)+"ms"};
+  if(accent!==undefined)style["--dsh-tf-team"]=accent;
+  return jsxs("div",{className:"dsh-tf-rentry","data-open":open?"true":"false",style:style,children:[
+    jsxs("button",{
+      type:"button",
+      className:"dsh-tf-rrow",
+      "aria-expanded":open,
+      title:t(open?"roster.collapse":"roster.expand",{name:entry.id}),
+      onClick:function(){setOpen(!open)},
+      children:[
+        jsx(RosterAvatar,{color:entry.color,emoji:entry.emoji},"avatar"),
+        jsxs("span",{className:"dsh-tf-rrownames",children:[
+          jsx("span",{className:"dsh-tf-rname",title:entry.id,children:entry.id},"name"),
+          jsx("span",{className:"dsh-tf-rkind",children:t("roster.kind."+entry.kind)},"kind")
+        ]},"names"),
+        jsx("span",{className:"dsh-tf-rrowvibe",children:entry.vibe},"vibe"),
+        jsx("span",{className:"dsh-tf-rchev","aria-hidden":true,children:open?"▾":"▸"},"chev")
+      ]
+    },"row"),
+    open?jsx(RosterFacts,{entry:entry,live:undefined,status:undefined,usage:props.usage,now:props.now,t:t},"facts"):null
+  ]},"entry:"+entry.id);
 }
 
 /**
  * Roster view: the shipped catalog, grouped the way the panel reads it.
  *
  * The master is one full-width card, then one group per team: the lead, and
- * its members nested beneath it and indented. Nothing here depends on
- * liveness, so a session with nothing running still shows the whole roster —
- * it is a reference surface, not only a live monitor.
+ * its members nested beneath it and indented. The whole catalog is always
+ * shown — it is a reference surface, not only a live monitor — but at the
+ * density each entry's liveness earns: a live agent keeps its full card, and
+ * every other agent collapses to one expandable row.
  */
 function RosterView(props){
   var model=props.model;
@@ -1740,13 +2256,20 @@ function RosterView(props){
   ]},"head");
 
   var master=groups.master;
-  var masterCard=master===undefined?null:jsx(RosterCard,{entry:master,live:liveById[master.id],t:t,now:now,delay:delayOf()},"master");
+  // The token figure is the agent's own Session projection, looked up by the
+  // Session id the live card resolved to. A roster entry with no Session has no
+  // usage, and its detail area says so.
+  var usageFor=function(live){
+    if(live===undefined||model.usageById===undefined)return undefined;
+    return model.usageById[live.id];
+  };
+  var masterCard=master===undefined?null:jsx(RosterEntry,{entry:master,live:liveById[master.id],usage:usageFor(liveById[master.id]),t:t,now:now,delay:delayOf()},"master");
   var teamNodes=groups.teams.map(function(group){
     var lead=group.lead;
-    var leadCard=jsx(RosterCard,{entry:lead,live:liveById[lead.id],t:t,now:now,delay:delayOf()},"lead:"+lead.id);
+    var leadCard=jsx(RosterEntry,{entry:lead,live:liveById[lead.id],usage:usageFor(liveById[lead.id]),t:t,now:now,delay:delayOf()},"lead:"+lead.id);
     var memberNodes=group.members.map(function(member){
       return jsx("li",{className:"dsh-tf-rmember",children:
-        jsx(RosterCard,{entry:member,live:liveById[member.id],t:t,now:now,delay:delayOf()},"card")
+        jsx(RosterEntry,{entry:member,live:liveById[member.id],usage:usageFor(liveById[member.id]),t:t,now:now,delay:delayOf()},"card")
       },"member:"+member.id);
     });
     return jsxs("div",{className:"dsh-tf-rteam",children:[
@@ -1763,6 +2286,162 @@ function RosterView(props){
 }
 
 /**
+ * The contract graph: the board as a node-and-edge diagram, never as a list.
+ *
+ * Nodes are HTML, so each one can carry a title, a status dot and its owner;
+ * edges are measured from the rendered nodes exactly as the flow view measures
+ * its tree, and redrawn on a resize or a data change, coalesced into one rAF.
+ */
+function ContractGraph(props){
+  var graph=props.graph;
+  var t=props.t;
+  var edges=graph.edges;
+  var containerRef=useRef(null);
+  var state=useState([]);
+  var paths=state[0];
+  var setPaths=state[1];
+
+  // Measure after commit, again whenever the diagram's box changes, and once
+  // more on a window resize. A single rAF coalesces the bursts.
+  useEffect(function(){
+    var container=containerRef.current;
+    if(container===undefined||container===null)return undefined;
+    var frame=0;
+    var run=function(){
+      frame=0;
+      var next=measureEdges(container,edges);
+      if(next===null)return;
+      setPaths(function(before){return sameEdges(before,next)?before:next});
+    };
+    var schedule=function(){if(frame===0)frame=requestAnimationFrame(run)};
+    schedule();
+    var observer;
+    if(typeof ResizeObserver==="function"){
+      observer=new ResizeObserver(schedule);
+      observer.observe(container);
+    }
+    window.addEventListener("resize",schedule);
+    return function(){
+      if(frame!==0)cancelAnimationFrame(frame);
+      frame=0;
+      if(observer!==undefined)observer.disconnect();
+      window.removeEventListener("resize",schedule);
+    };
+  },[edges]);
+
+  // One row per level of the dependency graph, which is a topological order, so
+  // every edge runs downwards and no elbow has to travel back up the diagram.
+  var levels=[];
+  for(var index=0;index<graph.nodes.length;index++){
+    var node=graph.nodes[index];
+    var level=levels[node.depth];
+    if(level===undefined){level=[];levels[node.depth]=level}
+    level.push(node);
+  }
+  var rows=levels.map(function(group,levelIndex){
+    var nodes=group.map(function(node){
+      var task=node.task;
+      var contract=isContractTask(task,node.dependents);
+      var owner=isNonEmptyString(task.ownerName)?task.ownerName:(isNonEmptyString(task.ownerId)?task.ownerId:undefined);
+      var title=isNonEmptyString(task.subject)?task.subject:task.id;
+      return jsxs("div",{
+        className:"dsh-tf-cnode",
+        "data-node-id":node.id,
+        "data-contract":contract?"true":"false",
+        title:title+(contract?" · "+t("coord.graph.interface"):""),
+        children:[
+          jsx("span",{className:"dsh-tf-cnode-dot","data-status":taskDisplayStatus(task),"aria-hidden":true},"dot"),
+          jsxs("span",{className:"dsh-tf-cnodebody",children:[
+            jsx("span",{className:"dsh-tf-cnodetitle",children:title},"title"),
+            owner===undefined?null:jsx("span",{className:"dsh-tf-cnodeowner",children:owner},"owner")
+          ]},"body")
+        ]
+      },node.id);
+    });
+    return jsx("div",{className:"dsh-tf-clevel",children:nodes},"level:"+levelIndex);
+  });
+
+  var edgeNodes=paths.map(function(path){
+    return jsx("path",{className:"dsh-tf-edge","data-state":path.state,d:path.d,pathLength:"1"},path.key);
+  });
+
+  return jsxs("div",{className:"dsh-tf-cgraph",ref:containerRef,children:[
+    jsx("svg",{className:"dsh-tf-edges","aria-hidden":true,focusable:"false",width:"100%",height:"100%",children:edgeNodes},"edges"),
+    rows
+  ]},"graph");
+}
+
+/**
+ * Coordination view: three stacked readings of how the team works.
+ *
+ * The first two come from the peer-message fold the activity store keeps per
+ * Session, so they show what the team has actually said to itself while this
+ * panel has been following it. The third is the board as a diagram.
+ */
+function CoordinationView(props){
+  var model=props.model;
+  var t=props.t;
+  var store=props.store;
+  var coord=useMemo(function(){return coordinationOf(model,store)},[model,store]);
+  var graph=useMemo(function(){return contractGraphOf(model.boardTasks)},[model.boardTasks]);
+
+  var flowRows=coord.flow.map(function(row){
+    var dominant=row.master&&coord.dominant;
+    return jsxs("li",{className:"dsh-tf-crow","data-dominant":dominant?"true":"false",children:[
+      jsxs("span",{className:"dsh-tf-cpath",children:[
+        jsx("span",{className:"dsh-tf-cfrom",title:row.from,children:row.from},"from"),
+        jsx("span",{className:"dsh-tf-carrow","aria-hidden":true,children:"→"},"arrow"),
+        jsx("span",{className:"dsh-tf-cto",title:row.to,children:row.to},"to")
+      ]},"path"),
+      dominant?jsx("span",{className:"dsh-tf-cflag",children:t("coord.flow.flag")},"flag"):null,
+      jsx("span",{className:"dsh-tf-cnum",children:row.count},"count"),
+      jsx("span",{className:"dsh-tf-ctime",children:clockOf(row.last)},"time")
+    ]},row.key);
+  });
+
+  var escalationRows=coord.escalations.slice(0,MAX_ESCALATIONS).map(function(row){
+    return jsxs("li",{className:"dsh-tf-cesc",children:[
+      jsxs("span",{className:"dsh-tf-cescol",children:[
+        jsx("span",{className:"dsh-tf-cescfrom",title:row.from,children:row.from},"from"),
+        jsx("span",{className:"dsh-tf-ctime",children:clockOf(row.time)},"time")
+      ]},"col"),
+      row.text===""?null:jsx("p",{className:"dsh-tf-cesctext",children:row.text},"text")
+    ]},row.key);
+  });
+
+  var flowSection=jsxs("section",{className:"dsh-tf-csec",children:[
+    jsx("h3",{className:"dsh-tf-ctitle",children:t("coord.flow.title")},"title"),
+    coord.dominant?jsx("p",{className:"dsh-tf-cnote",children:t(coord.allToMaster?"coord.flow.allMaster":"coord.flow.mostMaster")},"dominance"):null,
+    coord.flow.length===0
+      ?jsx("p",{className:"dsh-tf-cnote",children:t("coord.flow.empty")},"empty")
+      :jsx("ul",{className:"dsh-tf-clist",children:flowRows},"list"),
+    coord.total===0?null:jsx("p",{className:"dsh-tf-cnote",children:t("coord.flow.note")},"note")
+  ]},"flow");
+
+  var escalationSection=jsxs("section",{className:"dsh-tf-csec",children:[
+    jsx("h3",{className:"dsh-tf-ctitle",children:t("coord.esc.title")},"title"),
+    coord.escalations.length===0
+      ?jsx("p",{className:"dsh-tf-cnote",children:t("coord.esc.empty")},"empty")
+      :jsx("ul",{className:"dsh-tf-clist",children:escalationRows},"list"),
+    coord.escalations.length>MAX_ESCALATIONS
+      ?jsx("p",{className:"dsh-tf-cnote",children:t("coord.esc.more",{count:MAX_ESCALATIONS,total:coord.escalations.length})},"more")
+      :null
+  ]},"escalations");
+
+  var graphSection=jsxs("section",{className:"dsh-tf-csec",children:[
+    jsx("h3",{className:"dsh-tf-ctitle",children:t("coord.graph.title")},"title"),
+    graph.total===0
+      ?jsx("p",{className:"dsh-tf-cnote",children:t("coord.graph.empty")},"empty")
+      :jsx(ContractGraph,{graph:graph,t:t},"graph"),
+    graph.hidden>0
+      ?jsx("p",{className:"dsh-tf-cnote",children:t("coord.graph.more",{hidden:graph.hidden,shown:graph.nodes.length})},"more")
+      :null
+  ]},"graphsection");
+
+  return jsxs("div",{className:"dsh-tf-coord",children:[flowSection,escalationSection,graphSection]},"coord");
+}
+
+/**
  * The view switcher: a segmented control, exposed as a tablist with roving
  * tabindex and the arrow, Home and End keys a tablist is expected to answer.
  */
@@ -1773,7 +2452,8 @@ function ViewSwitcher(props){
   var tabs=[
     {id:VIEW_TREE,label:t("view.tree")},
     {id:VIEW_FLOW,label:t("view.flow")},
-    {id:VIEW_ROSTER,label:t("view.roster")}
+    {id:VIEW_ROSTER,label:t("view.roster")},
+    {id:VIEW_COORD,label:t("view.coord")}
   ];
   var onKeyDown=function(event){
     var current=-1;
@@ -1883,6 +2563,8 @@ function TeamsFlowPanel(props){
       jsx("div",{className:"dsh-tf-diagram",id:base+"-diagram",role:"tabpanel","aria-labelledby":base+"-view-"+view,children:
         view===VIEW_ROSTER
           ?jsx(RosterView,{model:model,t:t,now:now},"roster")
+          :view===VIEW_COORD
+            ?jsx(CoordinationView,{model:model,store:props.activityStore,t:t},"coord")
           :emptyNotice
       },base+"-diagram")
     ]},"panel");
@@ -1913,9 +2595,11 @@ function TeamsFlowPanel(props){
   var diagram=jsxs("div",{className:"dsh-tf-diagram",id:base+"-diagram",role:"tabpanel","aria-labelledby":base+"-view-"+view,children:[
     view===VIEW_ROSTER
       ?jsx(RosterView,{model:model,t:t,now:now},"roster")
-      :view===VIEW_FLOW
-        ?jsx(FlowView,{layout:layout,model:model,t:t,now:now,onOpen:handleOpen},"flow")
-        :jsx(TreeView,{layout:layout,model:model,t:t,now:now,onOpen:handleOpen},"tree")
+      :view===VIEW_COORD
+        ?jsx(CoordinationView,{model:model,store:props.activityStore,t:t},"coord")
+        :view===VIEW_FLOW
+          ?jsx(FlowView,{layout:layout,model:model,t:t,now:now,onOpen:handleOpen},"flow")
+          :jsx(TreeView,{layout:layout,model:model,t:t,now:now,onOpen:handleOpen},"tree")
   ]},base+"-diagram");
 
   return jsxs("div",{className:"dsh-tf",children:[
@@ -2019,6 +2703,10 @@ return {
             source:sourceFor(sessionId),
             // The panel must render even when the live stream is unavailable.
             ensureActivity:store===undefined||store===null?function(){}:store.ensure,
+            // The coordination view reads the peer-message fold this store keeps
+            // per Session. It is the same store the activity lines come from, so
+            // no second stream is opened for it.
+            activityStore:store===undefined||store===null?null:store,
             onOpen:openTeam,
             onOpenRoot:openRoot
           };
