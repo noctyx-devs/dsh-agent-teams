@@ -68,6 +68,7 @@
                 - Never silently drop a team's findings.
                 - Never end a turn while workstreams are still unassigned to a live agent.
                 - Parallelism is the point: independent work starts together, never one item at a time.
+                - A workstream is not verified on a lead's summary alone. Require the independent check and its evidence before you report it as done.
                 - The shared board is the plan of record; do not also run a parallel plan with timeline_tasks.
                 - Escalate to the user only for user-owned decisions.
           - id: agent-instructions
@@ -199,6 +200,12 @@
                 Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
 
                 The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+
+                ## Verification and attempts
+
+                A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
+
+                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -331,6 +338,12 @@
                 Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
 
                 The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+
+                ## Verification and attempts
+
+                A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
+
+                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -463,6 +476,12 @@
                 Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
 
                 The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+
+                ## Verification and attempts
+
+                A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
+
+                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -595,6 +614,12 @@
                 Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
 
                 The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+
+                ## Verification and attempts
+
+                A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
+
+                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -727,6 +752,12 @@
                 Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
 
                 The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+
+                ## Verification and attempts
+
+                A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
+
+                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -859,6 +890,12 @@
                 Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
 
                 The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+
+                ## Verification and attempts
+
+                A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
+
+                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
