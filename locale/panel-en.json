@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Teams flow",
+    "description": "Adds a live right-sidebar panel for the current session's agent team, drawn as a hierarchy rather than a list. A header strip reports the total agent count, how many are running and the deepest level reached, beside a Tree/Flow segmented switcher. Tree view is the default: the master card sits at the top, every agent is indented by its depth with one vertical guide rail per ancestor level, a level badge (L0, L1, L2) states the depth in words, and the master, team leads and members each get their own visual weight. Flow view renders the same tree as a node-and-edge flowchart: the master at the top, one lane per team lead beneath it, and each lead's members beneath their lead, joined by orthogonal elbow connectors measured from the rendered nodes and coloured by the child's state. Every agent keeps its name, role, status (running, idle, done, failed), active time, activity line and task strip. Click a card to open that agent's session; external agents are drawn as dashed, non-clickable nodes. When the session has no subagents, or Agent Teams is off, the panel explains how to start instead. The panel reads only the Client's Session list, Session status, and locale snapshots, so it updates live without polling and sends nothing to the model.",
+    "detail": "docs/DETAIL.md"
+  }
+}

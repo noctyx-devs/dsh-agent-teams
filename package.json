@@ -1,7 +1,7 @@
 {
   "name": "@noctyx-devs/dsh-agent-teams",
-  "version": "1.0.0",
-  "description": "Master orchestrator plus six specialist agent teams for DeepSeek Harness: nineteen presets with a closed delegation allowlist and lateral team coordination",
+  "version": "2.0.0",
+  "description": "Agent teams for DeepSeek Harness: nineteen presets with a harness-enforced delegation graph, lateral team coordination, and a roster-and-monitor panel for the right sidebar",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -15,11 +15,17 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
+    "./roster": "./roster.json",
     "./icon": "./icon.svg"
   },
   "files": [
+    "index.js",
+    "client.js",
     "cordis.patch.yml",
+    "roster.json",
     "locale/*.json",
     "docs",
     "icon.svg",
@@ -28,7 +34,7 @@
   ],
   "icon": "./icon.svg",
   "scripts": {
-    "validate": "node scripts/validate-preset.mjs",
+    "validate": "node scripts/validate-preset.mjs && node scripts/validate-roster.mjs",
     "test": "node scripts/test-validator.mjs"
   },
   "engines": {
@@ -37,6 +43,20 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-commands",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
     }
   },
   "repository": {

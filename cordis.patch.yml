@@ -10,6 +10,12 @@
 #   Team - <name>        - a lead; spawns its two members
 #   Member - <name>      - a leaf executor; no delegation
 
+# The browser half of this bundle: the roster and monitor panel. It is a no-op on
+# the host, so it carries no service and cannot hold a preset back.
+- insert:
+    - id: agent-teams-panel
+      name: '@noctyx-devs/dsh-agent-teams'
+
 - insert:
     - id: preset-lead-orchestrator
       name: '@deepseek-ai/dsh-agent-preset'
@@ -61,6 +67,14 @@
                 2. Tell the two teams to settle it directly with send_message, and to report the agreed outcome to you and the board.
                 3. Decide it yourself only when it is a scope, priority, or plan-of-record question that the teams cannot own.
                 4. Escalate to the user only for a decision that is genuinely theirs: what to build, what to give up, or anything irreversible.
+
+                ## Mechanical work dispatches itself
+
+                Do not ask before running verification. When a task completes and the next task is blocked only by mechanical work, start it immediately: lint, type checks, unit tests, formatting, builds, and re-running a check after a fix. These have no design decisions in them and waiting for approval only delays the chain.
+
+                Ask first when the next step changes behaviour, changes an interface, touches files outside a declared write scope, or deletes anything. The distinction is whether a reviewer could disagree with the change itself, not merely with whether it passed.
+
+                Keep the board honest as you do this: claim the task, run the check, record the result and the evidence, and complete it only on a passing result.
 
                 ## Hard rules
 

@@ -1,0 +1,2078 @@
+window.__ModuleLoader__.load({id:`@noctyx-devs/dsh-agent-teams`,factory:require=>{var module={exports:{}};var exports=module.exports;
+var react=require("react");
+var runtime=require("react/jsx-runtime");
+var jsx=runtime.jsx;
+var jsxs=runtime.jsxs;
+var useEffect=react.useEffect;
+var useMemo=react.useMemo;
+var useRef=react.useRef;
+var useState=react.useState;
+var useSyncExternalStore=react.useSyncExternalStore;
+
+/** This package's copy namespace. */
+var NS="teamsFlow";
+/** This implementation's identity in the tab system, and the key its body registers under. */
+var TAB_ID="@noctyx-devs/dsh-agent-teams";
+/** The tab kind this package owns; a page type, opened by kind. */
+var TAB_KIND="teamflow";
+/** How many rows of one team's task strip are drawn before a "+N more" line. */
+var MAX_TASKS=12;
+/** Snapshot changes the auto-reveal keeps deferring while the user is typing. */
+var MAX_DEFER=20;
+/** Entrance stagger: one card's delay step, and the longest delay any card waits. */
+var STAGGER_MS=40;
+var MAX_STAGGER_MS=320;
+/** Length of one count-up in the summary chips. */
+var COUNT_UP_MS=500;
+/** The two readings of the same tree, and which one opens by default. */
+var VIEW_TREE="tree";
+var VIEW_FLOW="flow";
+/** The third reading: the shipped roster, a reference surface. */
+var VIEW_ROSTER="roster";
+/** The avatar tile is the agent's team colour at low alpha, the edge higher. */
+var AVATAR_TINT_ALPHA=0.16;
+var AVATAR_EDGE_ALPHA=0.44;
+/** Mints a DOM id per mounted panel, so two retained panes never share one. */
+var panelSeq=0;
+
+/**
+ * The one place a literal colour value is allowed.
+ *
+ * The roster's palette. It is data rather than styling, but the avatar has to
+ * resolve each entry to rgba() in JavaScript, because `color-mix()` is not
+ * guaranteed in every engine that can load this bundle.
+ * `scripts/sync-roster.mjs` checks these values against `roster.json`.
+ */
+var rosterPalette={
+  "steel": "#a8bddf",
+  "blue": "#7fa8d9",
+  "indigo": "#9b9bd9",
+  "teal": "#6fbfb0",
+  "violet": "#b49bd9",
+  "amber": "#d4b06a",
+  "green": "#7fc08f"
+};
+
+/**
+ * The shipped roster: the master, the six team leads and their twelve members.
+ *
+ * The canonical copy is `roster.json`; this is its embedded twin, because a
+ * client bundle cannot read files at runtime. `scripts/sync-roster.mjs`
+ * parses this constant back out of `client.js` and fails if the two disagree.
+ */
+var ROSTER={
+  "palette": rosterPalette,
+  "agents": [
+    {
+      "id": "lead-orchestrator",
+      "kind": "master",
+      "team": null,
+      "emoji": "🧭",
+      "color": "steel",
+      "vibe": "Routes the work, sets the contracts, integrates what survives verification.",
+      "tools": "read, search, web, task board, delegation",
+      "spawns": [
+        "team-research",
+        "team-engineering",
+        "team-analysis",
+        "team-design",
+        "team-qa",
+        "team-docs"
+      ]
+    },
+    {
+      "id": "team-research",
+      "kind": "lead",
+      "team": "research",
+      "emoji": "🌐",
+      "color": "blue",
+      "vibe": "Finds the evidence and refuses to assert what it cannot cite.",
+      "tools": "read, search, web, delegation",
+      "spawns": [
+        "research-scout",
+        "research-analyst"
+      ]
+    },
+    {
+      "id": "team-engineering",
+      "kind": "lead",
+      "team": "engineering",
+      "emoji": "⚙️",
+      "color": "indigo",
+      "vibe": "Scoped implementation, reviewed before it lands.",
+      "tools": "read, write, shell, tests, delegation",
+      "spawns": [
+        "eng-coder",
+        "eng-reviewer"
+      ]
+    },
+    {
+      "id": "team-analysis",
+      "kind": "lead",
+      "team": "analysis",
+      "emoji": "📊",
+      "color": "teal",
+      "vibe": "Measures first, then argues from the numbers.",
+      "tools": "read, shell, data, delegation",
+      "spawns": [
+        "analysis-data",
+        "analysis-model"
+      ]
+    },
+    {
+      "id": "team-design",
+      "kind": "lead",
+      "team": "design",
+      "emoji": "🎨",
+      "color": "violet",
+      "vibe": "Structure and wording, judged at the screen rather than in the abstract.",
+      "tools": "read, write, delegation",
+      "spawns": [
+        "design-ux",
+        "design-content"
+      ]
+    },
+    {
+      "id": "team-qa",
+      "kind": "lead",
+      "team": "qa",
+      "emoji": "🧪",
+      "color": "amber",
+      "vibe": "Tries to break it, then reports what actually happened.",
+      "tools": "read, shell, tests, delegation",
+      "spawns": [
+        "qa-tester",
+        "qa-verifier"
+      ]
+    },
+    {
+      "id": "team-docs",
+      "kind": "lead",
+      "team": "docs",
+      "emoji": "📚",
+      "color": "green",
+      "vibe": "The written deliverable, assembled and checked against the evidence.",
+      "tools": "read, write, delegation",
+      "spawns": [
+        "docs-writer",
+        "docs-editor"
+      ]
+    },
+    {
+      "id": "research-scout",
+      "kind": "member",
+      "team": "research",
+      "emoji": "🔎",
+      "color": "blue",
+      "vibe": "Sweeps sources and extracts the passages that matter.",
+      "tools": "search, web, read"
+    },
+    {
+      "id": "research-analyst",
+      "kind": "member",
+      "team": "research",
+      "emoji": "🧠",
+      "color": "blue",
+      "vibe": "Turns scattered sources into one cited, defensible answer.",
+      "tools": "read, write"
+    },
+    {
+      "id": "eng-coder",
+      "kind": "member",
+      "team": "engineering",
+      "emoji": "⌨️",
+      "color": "indigo",
+      "vibe": "Implements one scoped change and runs its checks.",
+      "tools": "read, write, shell"
+    },
+    {
+      "id": "eng-reviewer",
+      "kind": "member",
+      "team": "engineering",
+      "emoji": "👁️",
+      "color": "indigo",
+      "vibe": "Reads the diff and ranks the defects. Writes nothing.",
+      "tools": "read, search"
+    },
+    {
+      "id": "analysis-data",
+      "kind": "member",
+      "team": "analysis",
+      "emoji": "🗃️",
+      "color": "teal",
+      "vibe": "Collects, cleans and summarises data reproducibly.",
+      "tools": "read, shell"
+    },
+    {
+      "id": "analysis-model",
+      "kind": "member",
+      "team": "analysis",
+      "emoji": "📐",
+      "color": "teal",
+      "vibe": "Stress-tests the reasoning until it breaks or holds.",
+      "tools": "read, write"
+    },
+    {
+      "id": "design-ux",
+      "kind": "member",
+      "team": "design",
+      "emoji": "🧩",
+      "color": "violet",
+      "vibe": "Structure, states and interaction, including the ones nobody planned.",
+      "tools": "read, write"
+    },
+    {
+      "id": "design-content",
+      "kind": "member",
+      "team": "design",
+      "emoji": "✍️",
+      "color": "violet",
+      "vibe": "Names, labels and copy, with the reasoning behind each word.",
+      "tools": "read, write"
+    },
+    {
+      "id": "qa-tester",
+      "kind": "member",
+      "team": "qa",
+      "emoji": "🧯",
+      "color": "amber",
+      "vibe": "Executes the checks and reproduces the failures.",
+      "tools": "read, shell"
+    },
+    {
+      "id": "qa-verifier",
+      "kind": "member",
+      "team": "qa",
+      "emoji": "✅",
+      "color": "amber",
+      "vibe": "Re-checks claimed fixes and disputed results, independently.",
+      "tools": "read, shell"
+    },
+    {
+      "id": "docs-writer",
+      "kind": "member",
+      "team": "docs",
+      "emoji": "📄",
+      "color": "green",
+      "vibe": "Drafts one scoped section from verified facts only.",
+      "tools": "read, write"
+    },
+    {
+      "id": "docs-editor",
+      "kind": "member",
+      "team": "docs",
+      "emoji": "🪶",
+      "color": "green",
+      "vibe": "Verifies and unifies the assembled document.",
+      "tools": "read, write"
+    }
+  ]
+};
+
+var CSS=`
+.dsh-tf{display:flex;flex-direction:column;gap:10px;padding:12px;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary)}
+.dsh-tf-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dsh-tf-title{font-size:13px;font-weight:600;letter-spacing:.01em}
+
+/* The view switcher: a segmented control, and the panel's only tablist. */
+.dsh-tf-views{display:inline-flex;flex:none;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.dsh-tf-view{appearance:none;margin:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1;padding:5px 10px;cursor:pointer}
+.dsh-tf-view:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.dsh-tf-view[data-selected="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}
+.dsh-tf-view:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+
+.dsh-tf-summary{display:flex;flex-wrap:wrap;gap:6px}
+.dsh-tf-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:11px;white-space:nowrap}
+.dsh-tf-chip[data-tone="running"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+/* Visually hidden: holds the true, unanimated count for assistive technology. */
+.dsh-tf-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.dsh-tf-progress{display:flex;flex-direction:column;gap:4px}
+.dsh-tf-progressbar{position:relative;height:4px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
+/* A muted brand band; the sheen in the motion block sweeps full brand across it. */
+.dsh-tf-progressfill{position:relative;height:100%;overflow:hidden;border-radius:999px;background:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 60%,var(--dsw-alias-bg-layer-2))}
+.dsh-tf-progressfill::after{content:"";position:absolute;top:0;bottom:0;left:0;width:55%;background:linear-gradient(90deg,transparent,var(--dsw-alias-brand-primary),transparent);opacity:0;transform:translateX(-130%)}
+.dsh-tf-progresslabel{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-notice{padding:8px 10px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px}
+.dsh-tf-notice[data-tone="warn"]{border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary)}
+.dsh-tf-notice[data-tone="error"]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+
+/* ------------------------------------------------------------------ *
+ * The diagram.
+ *
+ * One container holds either reading of the same tree. It is positioned so
+ * the flow view's SVG edge layer can sit under the nodes, and it is the
+ * region the view switcher's tabs control.
+ * ------------------------------------------------------------------ */
+.dsh-tf-diagram{position:relative;display:flex;flex-direction:column;gap:10px;min-width:0}
+
+/* Tree: one row per agent, indented by depth, one rail per ancestor level. */
+.dsh-tf-tree{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-tf-treenode{display:flex;align-items:stretch;min-width:0}
+.dsh-tf-rails{display:flex;flex:none;align-self:stretch}
+/* The rail is a rule down the gutter; the innermost one elbows into the card. */
+.dsh-tf-rail{position:relative;flex:none;width:14px}
+.dsh-tf-rail::before{content:"";position:absolute;left:0;top:-6px;bottom:0;width:1px;background:var(--dsw-alias-border-l2);pointer-events:none}
+.dsh-tf-rail[data-join="true"]::after{content:"";position:absolute;left:0;right:0;top:var(--dsh-tf-elbow,16px);height:1px;background:var(--dsw-alias-border-l2);pointer-events:none}
+/* A last sibling's rail stops at its own elbow instead of running on. */
+.dsh-tf-rail[data-last="true"]::before{bottom:auto;height:calc(var(--dsh-tf-elbow,16px) + 6px)}
+.dsh-tf-nodecol{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+
+/* Flow: the master, then one lane per team lead, then that lead's members. */
+.dsh-tf-flow{position:relative;display:flex;flex-direction:column;gap:14px;min-width:0}
+/* The edge layer: measured, orthogonal, and never a pointer target. */
+.dsh-tf-edges{position:absolute;left:0;top:0;right:0;bottom:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:0}
+.dsh-tf-edge{fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;stroke:var(--dsw-alias-border-l2)}
+.dsh-tf-edge[data-state="running"]{stroke:var(--dsw-alias-brand-primary)}
+.dsh-tf-edge[data-state="done"]{stroke:var(--dsw-alias-state-success-primary)}
+.dsh-tf-edge[data-state="failed"]{stroke:var(--dsw-alias-state-error-primary)}
+.dsh-tf-edge[data-state="idle"]{stroke:var(--dsw-alias-border-l2)}
+/* The flow overlay rides on top of a running edge; see the motion block. */
+.dsh-tf-edgeflow{fill:none;stroke-width:2.5;stroke-linecap:round;stroke:var(--dsw-alias-brand-primary);opacity:.6}
+.dsh-tf-flowroot{position:relative;z-index:1;display:flex;justify-content:center}
+.dsh-tf-flowroot>.dsh-tf-flownode{flex:0 1 300px;max-width:100%}
+.dsh-tf-lanes{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}
+.dsh-tf-lane{display:flex;flex-direction:column;gap:10px;flex:1 1 190px;min-width:170px;max-width:300px;padding:8px;border-radius:12px;border:1px dashed var(--dsw-alias-border-l1)}
+.dsh-tf-flownode{display:flex;flex-direction:column;gap:4px;min-width:0;width:100%}
+
+/* Weight by level: the master is the largest card, leads are medium, and
+   members are compact rows. Depth is never carried by indentation alone. */
+.dsh-tf-node[data-rank="root"]{--dsh-tf-elbow:16px}
+.dsh-tf-node[data-rank="lead"]{--dsh-tf-elbow:16px}
+.dsh-tf-node[data-rank="member"]{--dsh-tf-elbow:13px}
+.dsh-tf-node[data-rank="root"] .dsh-tf-card{padding:12px 13px;border-radius:12px;border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-node[data-rank="root"] .dsh-tf-card::before{opacity:1;transform:none}
+.dsh-tf-node[data-rank="root"] .dsh-tf-name{font-size:14px;font-weight:700}
+.dsh-tf-node[data-rank="root"] .dsh-tf-role{background:transparent;border:1px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.dsh-tf-node[data-rank="root"] .dsh-tf-dot{width:10px;height:10px;margin-top:4px}
+.dsh-tf-node[data-rank="lead"] .dsh-tf-card{padding:9px 11px}
+.dsh-tf-node[data-rank="lead"] .dsh-tf-name{font-size:12.5px}
+.dsh-tf-node[data-rank="member"] .dsh-tf-card{padding:5px 8px;border-radius:8px}
+.dsh-tf-node[data-rank="member"] .dsh-tf-name{font-size:11.5px}
+.dsh-tf-node[data-rank="member"] .dsh-tf-role{font-size:9px;line-height:14px;padding:0 5px}
+.dsh-tf-node[data-rank="member"] .dsh-tf-activity{font-size:11px}
+.dsh-tf-node[data-rank="member"] .dsh-tf-dot{width:7px;height:7px;margin-top:4px}
+.dsh-tf-node[data-rank="member"] .dsh-tf-tasks{padding:4px 6px 4px 14px;margin-left:2px}
+
+.dsh-tf-card{position:relative;display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;text-align:left;cursor:pointer}
+/* Left accent bar: grows in on hover and keyboard focus. */
+.dsh-tf-card::before{content:"";position:absolute;left:2px;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--dsw-alias-brand-primary);opacity:0;transform:scaleY(.35);transform-origin:center;pointer-events:none}
+.dsh-tf-card:hover,.dsh-tf-card:focus-visible{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);transform:translateY(-1px)}
+.dsh-tf-card:hover::before,.dsh-tf-card:focus-visible::before{opacity:1;transform:scaleY(1)}
+.dsh-tf-card:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-tf-card[data-static="true"]{cursor:default}
+.dsh-tf-card[data-static="true"]:hover,.dsh-tf-card[data-static="true"]:focus-visible{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);transform:none}
+.dsh-tf-card[data-static="true"]::before{display:none}
+/* An external agent has no local Session: dashed outline, and not clickable. */
+.dsh-tf-card[data-external="true"]{border-style:dashed;background:transparent}
+.dsh-tf-cardbody{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.dsh-tf-nameline{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-tf-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The level badge states the depth relationship in words as well as rails. */
+.dsh-tf-level{flex:none;align-self:center;min-width:22px;padding:0 4px;border-radius:5px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-size:10px;line-height:15px;text-align:center;font-variant-numeric:tabular-nums}
+.dsh-tf-role{flex:none;padding:0 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:10px;line-height:16px}
+.dsh-tf-metaline{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-status[data-status="running"]{color:var(--dsw-alias-brand-primary)}
+.dsh-tf-status[data-status="done"]{color:var(--dsw-alias-state-success-primary)}
+.dsh-tf-status[data-status="failed"]{color:var(--dsw-alias-state-error-primary)}
+.dsh-tf-status[data-status="idle"]{color:var(--dsw-alias-state-idle-primary)}
+.dsh-tf-current{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-activity{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}
+.dsh-tf-dot{position:relative;flex:none;width:8px;height:8px;margin-top:5px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
+.dsh-tf-dot[data-status="running"]{background:var(--dsw-alias-brand-primary)}
+.dsh-tf-dot[data-status="done"]{background:var(--dsw-alias-state-success-primary)}
+.dsh-tf-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary)}
+/* A static warning ring marks a failed agent; it never moves. */
+.dsh-tf-dot[data-status="failed"]::before{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid var(--dsw-alias-state-warn-primary);opacity:.55;pointer-events:none}
+.dsh-tf-tasks{display:flex;flex-direction:column;gap:3px;padding:6px 8px 6px 18px;border-left:2px solid var(--dsw-alias-border-l1);margin-left:3px}
+.dsh-tf-taskshead{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-tasklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.dsh-tf-task{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px}
+.dsh-tf-taskdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
+.dsh-tf-taskdot[data-status="completed"]{background:var(--dsw-alias-state-success-primary)}
+.dsh-tf-taskdot[data-status="inProgress"]{background:var(--dsw-alias-brand-primary)}
+.dsh-tf-taskdot[data-status="blocked"]{background:var(--dsw-alias-state-warn-primary)}
+.dsh-tf-tasksubject{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-tf-taskstatus{flex:none;color:var(--dsw-alias-label-secondary);font-size:10px}
+.dsh-tf-more{font-size:10px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-empty{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:10px;border:1px dashed var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.dsh-tf-emptytitle{margin:0;font-weight:600}
+.dsh-tf-emptybody{margin:0;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-emptylist{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary)}
+
+/* ------------------------------------------------------------------ *
+ * Roster.
+ *
+ * A reference surface rather than a live monitor: it renders the shipped
+ * catalog whether or not anything is running, so it never needs an empty
+ * state of its own. One hue per team is carried in --dsh-tf-team, which
+ * JavaScript resolves to rgba() from the roster palette and sets inline, so
+ * no colour in this block is a literal. Surfaces stay quiet: one border, no
+ * shadow, and the only accent is the team's own edge on the left.
+ * ------------------------------------------------------------------ */
+.dsh-tf-roster{display:flex;flex-direction:column;gap:15px;min-width:0}
+.dsh-tf-rosterhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px;margin:0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-rosterhead b{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-tf-rsep{opacity:.6}
+.dsh-tf-rteams{display:flex;flex-direction:column;gap:15px;min-width:0}
+.dsh-tf-rroot{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-tf-rteam{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-tf-rcard{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:9px 12px 10px 11px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);border-left:2px solid var(--dsh-tf-team,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-1)}
+.dsh-tf-rcard[data-kind="lead"]{padding:11px 13px 12px 12px;border-left-width:3px;background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-rcard[data-kind="master"]{padding:14px 15px 15px 14px;border-left-width:3px;border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
+/* Members sit beneath their lead, indented and ruled off from it. */
+.dsh-tf-rmembers{list-style:none;margin:0 0 0 4px;padding:2px 0 0 13px;display:flex;flex-direction:column;gap:6px;border-left:1px solid var(--dsw-alias-border-l1)}
+.dsh-tf-rmember{margin:0;display:flex;min-width:0}
+/* The avatar tile: a 28px square tinted with the agent's team colour. */
+.dsh-tf-avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-bg-layer-2);line-height:1}
+.dsh-tf-avatarglyph{font-size:15px;line-height:1}
+.dsh-tf-rbody{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.dsh-tf-rnameline{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.dsh-tf-rname{font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-tf-rcard[data-kind="lead"] .dsh-tf-rname{font-size:12.5px}
+.dsh-tf-rcard[data-kind="master"] .dsh-tf-rname{font-size:14px;font-weight:700}
+.dsh-tf-rkind{flex:none;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-size:9.5px;line-height:15px;letter-spacing:.05em;text-transform:uppercase}
+/* Live: the same dot and status colours the diagram already uses. */
+.dsh-tf-rlive{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex:none;font-size:10.5px}
+.dsh-tf-rlive .dsh-tf-dot{margin-top:0;width:7px;height:7px}
+.dsh-tf-rdur{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.dsh-tf-rvibe{margin:0;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-rcard[data-kind="member"] .dsh-tf-rvibe{font-size:11px}
+.dsh-tf-rmeta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-rmetaitem{display:inline-flex;align-items:baseline;gap:4px;min-width:0}
+.dsh-tf-rtools,.dsh-tf-rspawns{overflow-wrap:anywhere}
+.dsh-tf-rkey{opacity:.8}
+
+/* ------------------------------------------------------------------ *
+ * Motion.
+ *
+ * Every animated rule and every @keyframes lives inside the reduced-motion
+ * guard below, so a reader who asks for less motion gets the same diagram
+ * with the same information, just static. Nothing here changes what is
+ * rendered, and nothing here changes an edge's colour or a node's position.
+ * ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: no-preference){
+
+  /* 1. Running indicator: an expanding halo plus a slower breathing glow. */
+  .dsh-tf-dot[data-status="running"]::after{content:"";position:absolute;inset:-2px;border-radius:50%;background:var(--dsw-alias-brand-primary);opacity:0;pointer-events:none;animation:dsh-tf-halo-pulse 1.8s ease-out infinite,dsh-tf-halo-breathe 3.6s ease-in-out infinite}
+  @keyframes dsh-tf-halo-pulse{0%{transform:scale(.7);opacity:.5}70%{transform:scale(2.2);opacity:0}100%{transform:scale(2.2);opacity:0}}
+  @keyframes dsh-tf-halo-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent)}50%{box-shadow:0 0 6px 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}}
+
+  /* 2. Progress: width eases when the percentage changes; a sheen sweeps
+     while work is still open (data-active). */
+  .dsh-tf-progressfill{transition:width .5s cubic-bezier(.22,.61,.36,1)}
+  .dsh-tf-progressfill[data-active="true"]::after{opacity:.6;animation:dsh-tf-sheen 1.6s ease-in-out infinite}
+  @keyframes dsh-tf-sheen{from{transform:translateX(-130%)}to{transform:translateX(300%)}}
+
+  /* 3. Nodes rise into place; the inline delay staggers by depth, then by
+     the node's position among its siblings. */
+  .dsh-tf-node{animation:dsh-tf-rise .34s cubic-bezier(.22,.61,.36,1) both}
+  @keyframes dsh-tf-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  /* 4. Edges draw in from the parent to the child. The pathLength="1"
+     attribute normalises the dash to the whole path, so no length is
+     measured and no geometry is hardcoded. */
+  .dsh-tf-edge{stroke-dasharray:1;stroke-dashoffset:1;animation:dsh-tf-edge-draw .42s cubic-bezier(.22,.61,.36,1) both}
+  @keyframes dsh-tf-edge-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+  /* 5. Only an edge leading to a running agent keeps moving, and only as a
+     dash flowing along the elbow towards the child. */
+  .dsh-tf-edgeflow{stroke-dasharray:3 9;animation:dsh-tf-edge-flow 1s linear infinite}
+  @keyframes dsh-tf-edge-flow{from{stroke-dashoffset:0}to{stroke-dashoffset:-24}}
+
+  /* 6. Card and switcher transitions. The hover/focus state change itself
+     is outside the guard. */
+  .dsh-tf-card{transition:transform .16s ease,background-color .16s ease,border-color .16s ease,box-shadow .16s ease}
+  .dsh-tf-card::before{transition:transform .22s cubic-bezier(.22,.61,.36,1),opacity .22s ease}
+  .dsh-tf-view{transition:background-color .16s ease,color .16s ease}
+
+  /* 7. Live activity shimmer. The base colour is unchanged: the gradient is
+     mostly the same text colour and only a narrow band blends in the brand
+     accent, so the base contrast is preserved. Skipped outright where
+     background-clip:text is unavailable, so the text never goes invisible. */
+  @supports ((background-clip:text) or (-webkit-background-clip:text)){
+    .dsh-tf-activity[data-live="true"]{
+      color:transparent;
+      /* Fallback without color-mix(): a browser that drops the second line
+         still paints a gradient, so the text can never go invisible. */
+      background-image:linear-gradient(100deg,var(--dsw-alias-label-primary) 0%,var(--dsw-alias-label-primary) 42%,var(--dsw-alias-brand-primary) 50%,var(--dsw-alias-label-primary) 58%,var(--dsw-alias-label-primary) 100%);
+      background-image:linear-gradient(100deg,var(--dsw-alias-label-primary) 0%,var(--dsw-alias-label-primary) 38%,color-mix(in srgb,var(--dsw-alias-label-primary) 70%,var(--dsw-alias-brand-primary)) 50%,var(--dsw-alias-label-primary) 62%,var(--dsw-alias-label-primary) 100%);
+      background-size:250% 100%;
+      background-repeat:no-repeat;
+      -webkit-background-clip:text;
+      background-clip:text;
+      animation:dsh-tf-shimmer 2.4s linear infinite;
+    }
+    @keyframes dsh-tf-shimmer{from{background-position:190% 0}to{background-position:-90% 0}}
+  }
+
+  /* 8. Roster cards reuse the diagram's rise, staggered by position. The
+     keyframes are the ones above, so nothing new is introduced. */
+  .dsh-tf-rcard{animation:dsh-tf-rise .3s cubic-bezier(.22,.61,.36,1) both}
+}
+
+/* Reduced motion: the same diagram, no movement at all. */
+@media (prefers-reduced-motion: reduce){
+  .dsh-tf-card:hover,.dsh-tf-card:focus-visible{transform:none}
+  /* Without the dash flow the overlay would be a static second line, so the
+     edge is left as the single plain rule the base styles already draw. */
+  .dsh-tf-edgeflow{display:none}
+}
+
+/* Forced colours would drop the gradient and leave the text transparent. */
+@media (forced-colors:active){
+  .dsh-tf-activity[data-live="true"]{color:var(--dsw-alias-label-primary);background-image:none;-webkit-background-clip:border-box;background-clip:border-box}
+}
+`;
+
+/** English dictionary; every visible string in the panel comes from here. */
+var en={
+  "tab.title":"Team flow",
+  "tab.description":"Live view of the master agent and its team",
+  "command.label":"Team flow",
+  "command.description":"Open the live team panel in the right sidebar",
+  "summary.teams":"{active} of {count} teams active",
+  "summary.tasks":"{done} of {total} tasks done",
+  "summary.progress":"{done} / {total} tasks completed",
+  "summary.agents":"{count} agents",
+  "summary.running":"{count} running",
+  "summary.depth":"deepest level L{depth}",
+  "view.tree":"Tree",
+  "view.flow":"Flow",
+  "view.roster":"Roster",
+  "view.aria":"Diagram view",
+  "roster.aria":"Agent roster",
+  "roster.summary":"{teams} teams · {members} members",
+  "roster.live":"{live} live now",
+  "roster.kind.master":"Master",
+  "roster.kind.lead":"Lead",
+  "roster.kind.member":"Member",
+  "roster.tools":"Tools",
+  "roster.spawns":"Spawns",
+  "level.badge":"L{level}",
+  "root.name":"Master",
+  "root.role":"Lead session",
+  "role.continuable":"Agent",
+  "role.oneShot":"One-shot task",
+  "role.external":"External",
+  "role.unknown":"Unknown",
+  "role.master":"Master orchestrator",
+  "role.teamResearch":"Research team",
+  "role.teamEngineering":"Engineering team",
+  "role.teamAnalysis":"Analysis team",
+  "role.teamDesign":"Design team",
+  "role.teamQa":"QA team",
+  "role.teamDocs":"Documentation team",
+  "activity.thinking":"thinking",
+  "activity.last":"last",
+  "activity.failed":"failed",
+  "status.running":"Running",
+  "status.idle":"Idle",
+  "status.done":"Done",
+  "status.failed":"Failed",
+  "status.pending":"Pending",
+  "status.inProgress":"In progress",
+  "status.completed":"Completed",
+  "status.blocked":"Blocked",
+  "tasks.title":"Shared tasks",
+  "tasks.more":"+{count} more",
+  "teams.off":"Agent Teams is off for this session. Turn it on in the composer's model menu to share tasks across agents.",
+  "teams.disabled":"Agent Teams mode is off for this session, so no shared task board is published.",
+  "teams.failure":"The shared task board could not be read: {message}",
+  "empty.title":"No team activity yet",
+  "empty.body":"This session has no subagents, so there is no team to show.",
+  "empty.step1":"Start the session with the Master Orchestrator preset.",
+  "empty.step2":"Enable Agent Teams in the composer's model menu, then ask the lead to delegate.",
+  "open.aria":"Open {name}",
+  "open.ariaLevel":"Open {name}, level {level}",
+  "duration.days":"{days}d {hours}h",
+  "duration.hours":"{hours}h {minutes}m",
+  "duration.minutes":"{minutes}m {seconds}s",
+  "duration.seconds":"{seconds}s"
+};
+
+/** Chinese dictionary, keyed exactly like the English one. */
+var zh={
+  "tab.title":"团队动态",
+  "tab.description":"主代理与其团队的实时视图",
+  "command.label":"团队动态",
+  "command.description":"在右侧边栏打开实时团队面板",
+  "summary.teams":"{count} 个团队中 {active} 个运行中",
+  "summary.tasks":"{total} 个任务中已完成 {done} 个",
+  "summary.progress":"已完成 {done} / {total} 个任务",
+  "summary.agents":"{count} 个代理",
+  "summary.running":"{count} 个运行中",
+  "summary.depth":"最深 L{depth} 层",
+  "view.tree":"树状",
+  "view.flow":"流程",
+  "view.roster":"名册",
+  "view.aria":"图表视图",
+  "roster.aria":"代理名册",
+  "roster.summary":"{teams} 个团队 · {members} 名成员",
+  "roster.live":"{live} 个运行中",
+  "roster.kind.master":"主控",
+  "roster.kind.lead":"负责人",
+  "roster.kind.member":"成员",
+  "roster.tools":"工具",
+  "roster.spawns":"可派发",
+  "level.badge":"L{level}",
+  "root.name":"主控",
+  "root.role":"主会话",
+  "role.continuable":"代理",
+  "role.oneShot":"一次性任务",
+  "role.external":"外部",
+  "role.unknown":"未知",
+  "role.master":"主控代理",
+  "role.teamResearch":"研究团队",
+  "role.teamEngineering":"工程团队",
+  "role.teamAnalysis":"分析团队",
+  "role.teamDesign":"设计团队",
+  "role.teamQa":"QA 团队",
+  "role.teamDocs":"文档团队",
+  "activity.thinking":"思考中",
+  "activity.last":"最近",
+  "activity.failed":"失败",
+  "status.running":"运行中",
+  "status.idle":"空闲",
+  "status.done":"已完成",
+  "status.failed":"失败",
+  "status.pending":"待处理",
+  "status.inProgress":"进行中",
+  "status.completed":"已完成",
+  "status.blocked":"被阻塞",
+  "tasks.title":"共享任务",
+  "tasks.more":"还有 {count} 个",
+  "teams.off":"此会话未开启 Agent Teams。在输入框的模型菜单中开启后，即可让各代理共享任务。",
+  "teams.disabled":"此会话未开启 Agent Teams 模式，因此没有发布共享任务板。",
+  "teams.failure":"无法读取共享任务板：{message}",
+  "empty.title":"暂无团队活动",
+  "empty.body":"此会话没有子代理，因此没有可展示的团队。",
+  "empty.step1":"使用 Master Orchestrator 预设启动会话。",
+  "empty.step2":"在输入框的模型菜单中开启 Agent Teams，然后让主控派发任务。",
+  "open.aria":"打开 {name}",
+  "open.ariaLevel":"打开 {name}，第 {level} 层",
+  "duration.days":"{days} 天 {hours} 小时",
+  "duration.hours":"{hours} 小时 {minutes} 分",
+  "duration.minutes":"{minutes} 分 {seconds} 秒",
+  "duration.seconds":"{seconds} 秒"
+};
+
+/* ------------------------------------------------------------------ *
+ * Snapshot helpers
+ * ------------------------------------------------------------------ */
+
+function asArray(value){return Array.isArray(value)?value:[]}
+
+/** The `values` record of one Session projection snapshot, or undefined. */
+function valuesOf(snapshot){return snapshot!==undefined&&snapshot!==null&&snapshot.values!==undefined?snapshot.values:undefined}
+
+function isNonEmptyString(value){return typeof value==="string"&&value!==""}
+
+/** Whether the user is composing text right now, so a reveal must not take focus. */
+function userIsTyping(){
+  var active=document.activeElement;
+  if(active===null||active===document.body)return false;
+  var tag=active.tagName;
+  if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return true;
+  return active.isContentEditable===true;
+}
+
+/**
+ * The agent name unique among a row's siblings, following the shipped catalog:
+ * a continuable or external entry's own `name`, then the child's identity
+ * projection label, then the catalog creation label, then the Session title.
+ */
+function entryName(entry,identity,summary){
+  if((entry.mode==="continuable"||entry.mode==="external")&&isNonEmptyString(entry.name))return entry.name;
+  if(identity!==undefined&&identity!==null&&isNonEmptyString(identity.label))return identity.label;
+  if(isNonEmptyString(entry.label))return entry.label;
+  if(summary!==undefined&&summary!==null&&isNonEmptyString(summary.title))return summary.title;
+  return entry.id;
+}
+
+/** The localized role label for one catalog entry's lifecycle mode. */
+function roleKeyOf(entry){
+  if(entry.mode==="continuable")return "role.continuable";
+  if(entry.mode==="one-shot")return "role.oneShot";
+  if(entry.mode==="external")return "role.external";
+  return "role.unknown";
+}
+
+/**
+ * The role shown beside an agent's name.
+ *
+ * The lifecycle mode ("continuable") tells the reader nothing useful, so the
+ * label comes from the preset the agent was started under when that is
+ * recognisable, then from the agent's own name, and only then from the mode.
+ * @param entry - Catalog entry for the agent.
+ * @param identity - Its subagent identity projection.
+ * @param name - Its resolved display name.
+ * @param t - Locale binder.
+ * @returns A short role label.
+ */
+function roleLabelOf(entry,identity,name,t){
+  var label=identity!==undefined&&identity!==null&&isNonEmptyString(identity.label)?identity.label:undefined;
+  var source=label!==undefined?label:name;
+  var known={
+    "team-research":"role.teamResearch",
+    "team-engineering":"role.teamEngineering",
+    "team-analysis":"role.teamAnalysis",
+    "team-design":"role.teamDesign",
+    "team-qa":"role.teamQa",
+    "team-docs":"role.teamDocs",
+    "lead-orchestrator":"role.master"
+  };
+  if(isNonEmptyString(source)){
+    var key=known[source];
+    if(key!==undefined)return t(key);
+    var lowered=source.toLowerCase();
+    if(lowered.indexOf("research")!==-1)return t("role.teamResearch");
+    if(lowered.indexOf("engineer")!==-1)return t("role.teamEngineering");
+    if(lowered.indexOf("analysis")!==-1||lowered.indexOf("analy")!==-1)return t("role.teamAnalysis");
+    if(lowered.indexOf("design")!==-1)return t("role.teamDesign");
+    // "qa" must be a whole word: a test agent named "master-test" is not QA.
+    if(/(^|[^a-z])qa([^a-z]|$)/.test(lowered))return t("role.teamQa");
+    if(lowered.indexOf("doc")!==-1)return t("role.teamDocs");
+    if(lowered.indexOf("orchestr")!==-1||lowered.indexOf("master")!==-1)return t("role.master");
+  }
+  return t(roleKeyOf(entry));
+}
+
+/**
+ * The parent Session of one Session, by the shipped lineage rule: a held parent
+ * catalog that lists it, else the Session summary's own subagent origin.
+ */
+function findParentId(list,id){
+  var projections=list!==undefined&&list!==null&&list.projectionsBySession!==undefined?list.projectionsBySession:undefined;
+  if(projections!==undefined&&projections!==null){
+    var keys=Object.keys(projections);
+    for(var index=0;index<keys.length;index++){
+      var values=valuesOf(projections[keys[index]]);
+      var catalog=values===undefined?undefined:values.subagentCatalog;
+      if(Array.isArray(catalog)){
+        for(var entryIndex=0;entryIndex<catalog.length;entryIndex++){
+          var entry=catalog[entryIndex];
+          if(entry!==undefined&&entry!==null&&entry.id===id)return keys[index];
+        }
+      }
+    }
+  }
+  var summary=list!==undefined&&list!==null&&list.byId!==undefined?list.byId[id]:undefined;
+  if(summary!==undefined&&summary!==null&&summary.origin==="subagent"&&isNonEmptyString(summary.parentId))return summary.parentId;
+  return undefined;
+}
+
+/** Walk up the parent chain to the Team root: the only Session carrying the board. */
+function resolveRootId(list,sessionId){
+  var current=sessionId;
+  var seen=Object.create(null);
+  seen[current]=true;
+  for(var depth=0;depth<64;depth++){
+    var parent=findParentId(list,current);
+    if(parent===undefined||seen[parent]===true)return current;
+    seen[parent]=true;
+    current=parent;
+  }
+  return current;
+}
+
+/** Exact whole-second active duration for one row, as the shipped catalog derives it. */
+function activityDuration(timing,status,now){
+  if(timing===undefined||timing===null)return undefined;
+  if(timing.active===undefined||timing.active===null)return timing.settledMs;
+  var end=status==="running"?now:timing.active.through;
+  return timing.settledMs+Math.max(0,end-timing.active.since);
+}
+
+/** A compact duration with decreasing visual precision at larger scales. */
+function formatDuration(ms,t){
+  var totalSeconds=Math.floor(Math.max(0,ms)/1000);
+  var seconds=totalSeconds%60;
+  var totalMinutes=Math.floor(totalSeconds/60);
+  var minutes=totalMinutes%60;
+  var totalHours=Math.floor(totalMinutes/60);
+  var hours=totalHours%24;
+  var days=Math.floor(totalHours/24);
+  if(days>0)return t("duration.days",{days:days,hours:hours});
+  if(totalHours>0)return t("duration.hours",{hours:totalHours,minutes:minutes});
+  if(totalMinutes>0)return t("duration.minutes",{minutes:totalMinutes,seconds:seconds});
+  return t("duration.seconds",{seconds:seconds});
+}
+
+/** Whether one board task belongs to the agent named by id and display name. */
+function ownerMatches(task,id,name){
+  if(isNonEmptyString(task.ownerId)&&task.ownerId===id)return true;
+  var ownerName=task.ownerName;
+  if(!isNonEmptyString(ownerName))return false;
+  if(ownerName===name)return true;
+  // `ownerName` is the immutable agent path, so a nested agent reads `lead/scout`.
+  return ownerName.length>name.length&&ownerName.slice(-(name.length+1))==="/"+name;
+}
+
+/** The four display states a board task can show. */
+function taskDisplayStatus(task){
+  if(task.status==="completed")return "completed";
+  if(task.status==="in_progress")return "inProgress";
+  if(Array.isArray(task.blockedBy)&&task.blockedBy.length>0)return "blocked";
+  return "pending";
+}
+
+function taskView(task,t){
+  var display=taskDisplayStatus(task);
+  return {
+    id:task.id,
+    subject:isNonEmptyString(task.subject)?task.subject:task.id,
+    status:task.status,
+    display:display,
+    statusLabel:t("status."+display)
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Live activity: what each agent is doing right now.
+ *
+ * Each agent owns its own Session log, so one follow stream per agent folds
+ * tool/call, tool/result, assistant/message and turn boundaries into a single
+ * line. `remote.$stream` owns reconnection; nothing is polled.
+ * ------------------------------------------------------------------ */
+
+function emptyActivity(){
+  return {tool:undefined,args:undefined,toolState:"none",text:undefined,turnOpen:false,failed:false,updatedAt:0};
+}
+
+function shortText(text){
+  var value=String(text===undefined||text===null?"":text).replace(/\s+/g," ").trim();
+  return value.length>110?value.slice(0,107)+"…":value;
+}
+
+function applyActivityEvent(state,event){
+  if(event===undefined||event===null)return;
+  var type=event.type;
+  var data=event.data===undefined||event.data===null?{}:event.data;
+  if(type==="tool/call"){
+    state.tool=data.name;
+    state.args=data.arguments;
+    state.toolState="running";
+    state.updatedAt=event.time||Date.now();
+    return;
+  }
+  if(type==="tool/result"){
+    var failed=data.error!==undefined&&data.error!==null;
+    state.toolState=failed?"failed":"done";
+    state.failed=failed;
+    state.updatedAt=event.time||Date.now();
+    return;
+  }
+  if(type==="assistant/message"){
+    var blocks=asArray(data.message===undefined||data.message===null?undefined:data.message.content);
+    for(var index=0;index<blocks.length;index++){
+      var block=blocks[index];
+      if(block!==undefined&&block!==null&&block.type==="text"&&isNonEmptyString(block.text)){
+        state.text=shortText(block.text);
+        break;
+      }
+    }
+    state.turnOpen=false;
+    return;
+  }
+  if(type==="turn/start"){state.turnOpen=true;state.updatedAt=event.time||Date.now();return}
+  if(type==="turn/end"){
+    state.turnOpen=false;
+    var reason=data.reason===undefined||data.reason===null?{}:data.reason;
+    if(reason.kind==="error"||reason.kind==="aborted")state.failed=true;
+    state.updatedAt=event.time||Date.now();
+  }
+}
+
+/** A short human line for one tool call, from its name and raw arguments. */
+function summarizeTool(name,args){
+  var parsed={};
+  try{parsed=typeof args==="string"?JSON.parse(args):(args===undefined||args===null?{}:args)}catch(error){parsed={}}
+  var pick=function(){
+    for(var index=0;index<arguments.length;index++){
+      var key=arguments[index];
+      if(isNonEmptyString(parsed[key]))return parsed[key];
+    }
+    return undefined;
+  };
+  var leaf=function(value,fallback){
+    if(value===undefined)return fallback;
+    var parts=String(value).split(/[\\/]/);
+    return parts[parts.length-1]||fallback;
+  };
+  var base=String(name===undefined||name===null?"":name).toLowerCase();
+  if(base==="read"||base==="view")return "Reading "+leaf(pick("file_path","path","file"),"a file");
+  if(base==="write"||base==="create")return "Writing "+leaf(pick("file_path","path","file"),"a file");
+  if(base==="edit"||base==="apply_patch")return "Editing "+leaf(pick("file_path","path"),"a file");
+  if(base==="grep")return "Searching for "+String(pick("pattern","query")||"text");
+  if(base==="glob")return "Finding "+String(pick("pattern")||"files");
+  if(base==="pwsh"||base==="bash"||base==="terminal_send"){
+    var command=String(pick("command","text")||"a command").split("\n")[0];
+    return "Running "+(command.length>64?command.slice(0,61)+"…":command);
+  }
+  if(base==="web_search")return "Searching the web";
+  if(base==="web_fetch")return "Fetching "+String(pick("url")||"a page");
+  if(base==="subagent")return "Starting "+String(pick("name","description")||"a subagent");
+  if(base.indexOf("team_task")===0)return "Updating the task board";
+  if(base==="skill")return "Loading the "+String(pick("name")||"a")+" skill";
+  return name===undefined||name===null?"Working":String(name);
+}
+
+function activityLine(activity,running,t){
+  if(activity===undefined||activity===null)return undefined;
+  if(activity.failed)return t("activity.failed");
+  if(!running){
+    if(activity.tool!==undefined)return t("activity.last")+": "+summarizeTool(activity.tool,activity.args);
+    return undefined;
+  }
+  if(activity.tool!==undefined&&activity.toolState==="running")return summarizeTool(activity.tool,activity.args);
+  if(isNonEmptyString(activity.text))return t("activity.thinking")+" "+activity.text;
+  if(activity.toolState==="done")return t("activity.last")+": "+summarizeTool(activity.tool,activity.args);
+  return t("activity.thinking");
+}
+
+/**
+ * Per-agent live activity, one follow stream per Session.
+ * @param remote - Client Remote transport with `$stream` and `session.follow`.
+ * @returns store with `stateOf`, `revision`, `subscribe`, `ensure`, `releaseAll`.
+ */
+function createActivityStore(remote){
+  var states=new Map();
+  var stops=new Map();
+  var listeners=new Set();
+  var revision=0;
+  var notify=function(){revision++;listeners.forEach(function(listener){listener()})};
+
+  var watch=function(sessionId){
+    var lifetime={stopped:false};
+    var stream=remote.$stream({
+      name:"teams-flow activity "+sessionId,
+      open:function(signal){
+        return remote.session.follow({
+          address:{kind:"session",sessionId:sessionId},
+          maxMessages:24,
+          assistantStream:true
+        },signal);
+      },
+      ended:function(){return new Error("activity stream ended")},
+      carrierFailed:function(){notify()}
+    });
+    void (async function(){
+      try{
+        for await (const frame of stream){
+          if(lifetime.stopped)return;
+          frame.accept();
+          var value=frame.value===undefined||frame.value===null?{}:frame.value;
+          if(value.type==="snapshot"){
+            var state=emptyActivity();
+            asArray(value.records).forEach(function(record){applyActivityEvent(state,record===undefined?undefined:record.event)});
+            states.set(sessionId,state);
+            notify();
+          }else if(value.type==="event"){
+            var current=states.get(sessionId);
+            if(current===undefined){current=emptyActivity();states.set(sessionId,current)}
+            applyActivityEvent(current,value.event);
+            notify();
+          }else if(value.type==="assistant-stream"){
+            var chunk=value.frame===undefined||value.frame===null?{}:value.frame;
+            if(chunk.type==="chunk"){
+              var delta=chunk.chunk===undefined||chunk.chunk===null?{}:chunk.chunk;
+              if(delta.type==="text-delta"&&isNonEmptyString(delta.text)){
+                var live=states.get(sessionId);
+                if(live===undefined){live=emptyActivity();states.set(sessionId,live)}
+                live.text=shortText((isNonEmptyString(live.text)&&live.text.length<160?live.text:"")+delta.text);
+                live.turnOpen=true;
+                notify();
+              }
+            }
+          }
+        }
+      }catch(error){
+        if(!lifetime.stopped)notify();
+      }
+    })();
+    return function(){lifetime.stopped=true;void stream.dispose().catch(function(){})};
+  };
+
+  return {
+    stateOf:function(id){return states.get(id)},
+    revision:function(){return revision},
+    subscribe:function(listener){listeners.add(listener);return function(){listeners.delete(listener)}},
+    ensure:function(id){
+      if(!isNonEmptyString(id)||stops.has(id))return;
+      stops.set(id,watch(id));
+      if(!states.has(id))states.set(id,emptyActivity());
+      notify();
+    },
+    releaseAll:function(){stops.forEach(function(stop){stop()});stops.clear();states.clear();notify()}
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * The derived model: one plain object per snapshot cut
+ * ------------------------------------------------------------------ */
+
+function buildModel(list,statuses,sessionId,t,activity){
+  var byId=list!==undefined&&list!==null&&list.byId!==undefined?list.byId:{};
+  var projections=list!==undefined&&list!==null&&list.projectionsBySession!==undefined?list.projectionsBySession:{};
+  var rootId=resolveRootId(list,sessionId);
+  var rootSummary=byId[rootId];
+  var rootValues=valuesOf(projections[rootId]);
+  var board=rootValues===undefined?undefined:rootValues.agentTeam;
+  var tasks=board!==undefined&&board!==null&&Array.isArray(board.tasks)?board.tasks:[];
+  var enabled=board!==undefined&&board!==null&&board.enabled===true;
+  var failure=board!==undefined&&board!==null&&isNonEmptyString(board.failure)?board.failure:undefined;
+
+  // Pre-order walk of the held catalogs, stopping at external leaves and cycles.
+  var nodes=[];
+  var visited=Object.create(null);
+  visited[rootId]=true;
+  var walk=function(parentId,depth){
+    var values=valuesOf(projections[parentId]);
+    var catalog=values===undefined?[]:asArray(values.subagentCatalog);
+    for(var index=0;index<catalog.length;index++){
+      var entry=catalog[index];
+      if(entry===undefined||entry===null||!isNonEmptyString(entry.id)||visited[entry.id]===true)continue;
+      visited[entry.id]=true;
+      nodes.push({entry:entry,parentId:parentId,depth:depth});
+      if(entry.mode!=="external")walk(entry.id,depth+1);
+    }
+  };
+  walk(rootId,0);
+
+  var rootName=rootSummary!==undefined&&rootSummary!==null&&isNonEmptyString(rootSummary.title)?rootSummary.title:t("root.name");
+
+  var teams=nodes.map(function(node){
+    var entry=node.entry;
+    var childValues=valuesOf(projections[entry.id]);
+    var identity=childValues===undefined?null:childValues.subagent;
+    var timing=childValues===undefined?undefined:childValues.subagentTiming;
+    var summary=byId[entry.id];
+    var name=entryName(entry,identity,summary);
+    var ownTasks=tasks.filter(function(task){return ownerMatches(task,entry.id,name)});
+    var live=statuses!==undefined&&statuses!==null&&typeof statuses.get==="function"?statuses.get(entry.id):undefined;
+    var running=(live!==undefined&&live!==null&&live.running===true)
+      ||(summary!==undefined&&summary!==null&&summary.running===true);
+    if(!running&&timing!==undefined&&timing!==null&&timing.active!==undefined)running=true;
+    var status;
+    if(running)status="running";
+    else if(timing!==undefined&&timing!==null&&timing.lastTurnCompleted===false)status="failed";
+    else if(timing!==undefined&&timing!==null&&timing.lastTurnCompleted===true)status="done";
+    else if(asArray(childValues===undefined?undefined:childValues.subagentCatalog).length===0&&ownTasks.length===0)status="done";
+    else status="idle";
+    var current=ownTasks.filter(function(task){return task.status==="in_progress"})[0];
+    if(current===undefined)current=ownTasks.filter(function(task){return task.status==="pending"})[0];
+    var live0=activity===undefined?undefined:activity.stateOf(entry.id);
+    return {
+      id:entry.id,
+      parentId:node.parentId,
+      depth:node.depth,
+      name:name,
+      roleLabel:roleLabelOf(entry,identity,name,t),
+      status:status,
+      statusLabel:t("status."+status),
+      activityLine:activityLine(live0,status==="running",t),
+      timing:timing,
+      external:entry.mode==="external",
+      mode:entry.mode,
+      currentTaskTitle:current===undefined?undefined:current.subject,
+      tasks:ownTasks.map(function(task){return taskView(task,t)})
+    };
+  });
+
+  // The lead's own strip: its tasks, plus board tasks nobody has claimed yet.
+  var rootTasks=tasks.filter(function(task){
+    if(ownerMatches(task,rootId,rootName))return true;
+    return !isNonEmptyString(task.ownerId)&&!isNonEmptyString(task.ownerName);
+  });
+
+  var rootLive=statuses!==undefined&&statuses!==null&&typeof statuses.get==="function"?statuses.get(rootId):undefined;
+  var rootRunning=(rootLive!==undefined&&rootLive!==null&&rootLive.running===true)
+    ||(rootSummary!==undefined&&rootSummary!==null&&rootSummary.running===true);
+  var rootIdentity=rootValues===undefined?null:rootValues.subagent;
+  var rootActivity=activity===undefined?undefined:activity.stateOf(rootId);
+
+  return {
+    rootId:rootId,
+    rootIsCurrent:rootId===sessionId,
+    rootName:rootName,
+    rootRoleLabel:rootIdentity!==undefined&&rootIdentity!==null?roleLabelOf({mode:rootIdentity.mode},rootIdentity,rootName,t):t("role.master"),
+    rootActivity:rootActivity,
+    rootStatus:rootRunning?"running":"idle",
+    rootStatusLabel:t(rootRunning?"status.running":"status.idle"),
+    rootTiming:rootValues===undefined?undefined:rootValues.subagentTiming,
+    rootTasks:rootTasks.map(function(task){return taskView(task,t)}),
+    teams:teams,
+    teamsActive:teams.filter(function(team){return team.status==="running"}).length,
+    tasksTotal:tasks.length,
+    tasksDone:tasks.filter(function(task){return task.status==="completed"}).length,
+    enabled:enabled,
+    hasBoard:board!==undefined&&board!==null,
+    failure:failure,
+    empty:teams.length===0&&tasks.length===0
+  };
+}
+
+/**
+ * One subscription source per Session: the three snapshots the panel reads,
+ * folded into one memoized model so `useSyncExternalStore` never loops.
+ */
+function createSource(ctx,sessionId,t,activity){
+  var cachedList;
+  var cachedStatus;
+  var cachedRevision=-1;
+  var cachedActivity=-1;
+  var cached;
+  var getSnapshot=function(){
+    var list=ctx.sessions.list.getSnapshot();
+    var status=ctx.uiSession.sessionStatus.getSnapshot();
+    var revision=ctx.locale.getSnapshot().revision;
+    var activityRevision=activity===undefined?-1:activity.revision();
+    if(cached!==undefined&&cachedList===list&&cachedStatus===status&&cachedRevision===revision&&cachedActivity===activityRevision)return cached;
+    cachedList=list;
+    cachedStatus=status;
+    cachedRevision=revision;
+    cachedActivity=activityRevision;
+    cached=buildModel(list,status,sessionId,t,activity);
+    return cached;
+  };
+  var subscribe=function(listener){
+    var offs=[
+      ctx.sessions.list.subscribe(listener),
+      ctx.uiSession.sessionStatus.subscribe(listener),
+      ctx.locale.subscribe(listener),
+      activity===undefined?function(){}:activity.subscribe(listener)
+    ];
+    return function(){for(var index=0;index<offs.length;index++)offs[index]()};
+  };
+  return {getSnapshot:getSnapshot,subscribe:subscribe};
+}
+
+/* ------------------------------------------------------------------ *
+ * Layout: the tree, read two ways
+ *
+ * Pure functions over the model. Nothing here reads or writes Session state,
+ * and nothing here polls: the only loop is a single requestAnimationFrame
+ * chain per measurement, cancelled as soon as it has run or the view unmounts.
+ * ------------------------------------------------------------------ */
+
+/** The visual weight a node gets, from its depth: master, lead, or member. */
+function rankOf(depth){return depth===0?"root":depth===1?"lead":"member"}
+
+/** The deepest level any node reaches; 0 when the session has no subagents. */
+function deepestLevel(teams){
+  var deepest=0;
+  for(var index=0;index<teams.length;index++){
+    if(teams[index].depth>deepest)deepest=teams[index].depth;
+  }
+  return deepest;
+}
+
+/**
+ * The tree as both views need it: every row in pre-order with its depth, rank,
+ * sibling position and whether it closes its parent's rail, plus the edge list
+ * and the deepest level reached. The model itself is never modified.
+ * @param model - One model cut from `buildModel`.
+ * @returns `{rows, edges, deepest}`.
+ */
+function layoutOf(model){
+  var teams=model.teams;
+  var lastFlags=[];
+  var seen=Object.create(null);
+  // Pre-order means the last row carrying a parent id is that parent's last child.
+  for(var back=teams.length-1;back>=0;back--){
+    var parentId=teams[back].parentId;
+    lastFlags[back]=seen[parentId]!==true;
+    seen[parentId]=true;
+  }
+  var counts=Object.create(null);
+  var rows=[{id:model.rootId,parentId:undefined,depth:0,rank:"root",last:true,sibling:0,team:undefined}];
+  for(var index=0;index<teams.length;index++){
+    var team=teams[index];
+    var sibling=counts[team.parentId]===undefined?0:counts[team.parentId];
+    counts[team.parentId]=sibling+1;
+    rows.push({id:team.id,parentId:team.parentId,depth:team.depth,rank:rankOf(team.depth),last:lastFlags[index],sibling:sibling,team:team});
+  }
+  var statusById=Object.create(null);
+  statusById[model.rootId]=model.rootStatus;
+  for(var statusIndex=0;statusIndex<teams.length;statusIndex++)statusById[teams[statusIndex].id]=teams[statusIndex].status;
+  var edges=[];
+  for(var rowIndex=1;rowIndex<rows.length;rowIndex++){
+    var row=rows[rowIndex];
+    edges.push({key:row.parentId+"->"+row.id,from:row.parentId,to:row.id,state:statusById[row.id],depth:row.depth});
+  }
+  return {rows:rows,edges:edges,deepest:deepestLevel(teams)};
+}
+
+/** The one card's data, so both views show exactly the same facts. */
+function nodeDataOf(row,model,t){
+  if(row.team===undefined){
+    return {
+      id:model.rootId,
+      parentId:undefined,
+      mode:"continuable",
+      external:false,
+      name:model.rootName,
+      roleLabel:model.rootRoleLabel,
+      status:model.rootStatus,
+      statusLabel:model.rootStatusLabel,
+      timing:model.rootTiming,
+      activity:activityLine(model.rootActivity,model.rootStatus==="running",t),
+      currentTaskTitle:undefined,
+      tasks:model.rootTasks
+    };
+  }
+  var team=row.team;
+  return {
+    id:team.id,
+    parentId:team.parentId,
+    mode:team.mode,
+    external:team.external,
+    name:team.name,
+    roleLabel:team.roleLabel,
+    status:team.status,
+    statusLabel:team.statusLabel,
+    timing:team.timing,
+    activity:team.activityLine,
+    currentTaskTitle:team.currentTaskTitle,
+    tasks:team.tasks
+  };
+}
+
+/**
+ * One orthogonal connector: down out of the parent, across, then down into the
+ * child. A child directly under its parent needs no horizontal leg at all.
+ * @param parentX - Parent's bottom-centre x, in diagram pixels.
+ * @param parentY - Parent's bottom y.
+ * @param childX - Child's top-centre x.
+ * @param childY - Child's top y.
+ * @returns An SVG path string.
+ */
+function elbowPath(parentX,parentY,childX,childY){
+  if(Math.abs(childX-parentX)<1)return "M"+parentX+" "+parentY+"V"+childY;
+  var bend=parentY+Math.round((childY-parentY)/2);
+  if(childY-parentY<2)bend=parentY+1;
+  return "M"+parentX+" "+parentY+"V"+bend+"H"+childX+"V"+childY;
+}
+
+/**
+ * Every edge, measured against the nodes actually rendered. Returns null while
+ * the diagram has no box, so a hidden panel never records a zero-length path.
+ * @param container - The flow diagram element.
+ * @param edges - The edge list from `layoutOf`.
+ * @returns The measured paths, or null.
+ */
+function measureEdges(container,edges){
+  var box=container.getBoundingClientRect();
+  if(box.width===0&&box.height===0)return null;
+  var elements=container.querySelectorAll("[data-node-id]");
+  var boxes=Object.create(null);
+  for(var index=0;index<elements.length;index++){
+    var element=elements[index];
+    var rect=element.getBoundingClientRect();
+    boxes[element.getAttribute("data-node-id")]={left:rect.left-box.left,top:rect.top-box.top,width:rect.width,height:rect.height};
+  }
+  var paths=[];
+  for(var edgeIndex=0;edgeIndex<edges.length;edgeIndex++){
+    var edge=edges[edgeIndex];
+    var from=boxes[edge.from];
+    var to=boxes[edge.to];
+    if(from===undefined||to===undefined)continue;
+    var parentX=Math.round(from.left+from.width/2);
+    var parentY=Math.round(from.top+from.height);
+    var childX=Math.round(to.left+to.width/2);
+    var childY=Math.round(to.top);
+    paths.push({key:edge.key,state:edge.state,depth:edge.depth,d:elbowPath(parentX,parentY,childX,childY)});
+  }
+  return paths;
+}
+
+/** Whether two measured edge lists paint the same diagram. */
+function sameEdges(before,after){
+  if(before===after)return true;
+  if(before.length!==after.length)return false;
+  for(var index=0;index<before.length;index++){
+    if(before[index].key!==after[index].key||before[index].d!==after[index].d||before[index].state!==after[index].state)return false;
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ *
+ * Roster: the shipped catalog, read as a reference surface
+ *
+ * The roster is embedded data rather than Session state, so nothing here can
+ * drift with a snapshot. The only live thing a roster card shows is resolved
+ * by id against the model `buildModel` already produced, which keeps the
+ * tree, the flow and the roster on a single source of truth.
+ * ------------------------------------------------------------------ */
+
+/**
+ * One `#rrggbb` colour as an `rgba()` string, so a tint needs no `color-mix()`.
+ * @param hex - A colour from the roster palette.
+ * @param alpha - Opacity for the result, 0 to 1.
+ * @returns The `rgba()` string, or undefined when the colour is unparseable.
+ */
+function hexToRgba(hex,alpha){
+  if(typeof hex!=="string")return undefined;
+  var value=hex.trim();
+  if(value.charAt(0)==="#")value=value.slice(1);
+  if(value.length===3)value=value.charAt(0)+value.charAt(0)+value.charAt(1)+value.charAt(1)+value.charAt(2)+value.charAt(2);
+  if(!/^[0-9a-fA-F]{6}$/.test(value))return undefined;
+  var number=parseInt(value,16);
+  return "rgba("+((number>>16)&255)+","+((number>>8)&255)+","+(number&255)+","+alpha+")";
+}
+
+/**
+ * The roster split the way the view groups it: one master, then one group per
+ * team lead with that lead's members. Order comes straight from the embedded
+ * array, so the view never re-sorts what the data says.
+ * @returns `{master, teams, members, total}`.
+ */
+function rosterGroups(){
+  var agents=asArray(ROSTER.agents);
+  var master;
+  var leads=[];
+  var members=0;
+  for(var index=0;index<agents.length;index++){
+    var agent=agents[index];
+    if(agent===undefined||agent===null)continue;
+    if(agent.kind==="master"){if(master===undefined)master=agent}
+    else if(agent.kind==="lead")leads.push(agent);
+    else if(agent.kind==="member")members++;
+  }
+  var teams=leads.map(function(lead){
+    return {
+      lead:lead,
+      members:agents.filter(function(agent){
+        return agent!==undefined&&agent!==null&&agent.kind==="member"&&agent.team===lead.team;
+      })
+    };
+  });
+  return {master:master,teams:teams,members:members,total:agents.length};
+}
+
+/**
+ * The live card data for one roster id, or undefined when that agent has no
+ * Session in this panel. This is `nodeDataOf` over the same model the diagram
+ * reads, so a roster card cannot disagree with the tree about a status.
+ *
+ * A Session id is an opaque id, while a roster id is the shipped preset id, so
+ * the id is tried first and the resolved display name second: an agent started
+ * from the `team-research` preset is named `team-research` in the catalog even
+ * though its Session id is not.
+ * @param model - One model cut from `buildModel`.
+ * @param id - A roster entry's id.
+ * @param t - Locale binder.
+ * @returns The card data the diagram would render, or undefined.
+ */
+function rosterLiveOf(model,id,t){
+  if(model===undefined||model===null||!isNonEmptyString(id))return undefined;
+  var teams=asArray(model.teams);
+  var index;
+  for(index=0;index<teams.length;index++)if(teams[index].id===id)return nodeDataOf({team:teams[index]},model,t);
+  if(id===model.rootId)return nodeDataOf({team:undefined},model,t);
+  for(index=0;index<teams.length;index++)if(teams[index].name===id)return nodeDataOf({team:teams[index]},model,t);
+  if(id===model.rootName)return nodeDataOf({team:undefined},model,t);
+  return undefined;
+}
+
+/* ------------------------------------------------------------------ *
+ * Motion helpers
+ *
+ * Presentation only. Nothing here reads or writes Session state, and none of
+ * it polls: the only loop is a single requestAnimationFrame chain per changing
+ * number, cancelled as soon as the value settles or the panel unmounts.
+ * ------------------------------------------------------------------ */
+
+/** Whether the OS asks for reduced motion right now. */
+function prefersReducedMotion(){
+  try{
+    if(typeof window==="undefined"||typeof window.matchMedia!=="function")return false;
+    var query=window.matchMedia("(prefers-reduced-motion: reduce)");
+    return query!==undefined&&query!==null&&query.matches===true;
+  }catch(error){return false}
+}
+
+/** A decelerating ease: fast start, gentle landing, for a half-second count. */
+function easeOutCubic(progress){return 1-Math.pow(1-progress,3)}
+
+/**
+ * A number that follows `value` instead of jumping to it.
+ *
+ * The animation is purely presentational: callers render the true value
+ * separately for assistive technology. The first render shows the value as it
+ * is, and so does every render under reduced motion.
+ * @param value - The true value from the model.
+ * @returns The value to paint, which is exactly `value` once it settles.
+ */
+function useAnimatedNumber(value){
+  var target=typeof value==="number"&&isFinite(value)?value:0;
+  var reduce=prefersReducedMotion();
+  var state=useState(target);
+  var shown=state[0];
+  var setShown=state[1];
+  var painted=useRef(target);
+  var frame=useRef(0);
+  useEffect(function(){
+    var from=painted.current;
+    if(reduce||from===target){
+      painted.current=target;
+      setShown(target);
+      return undefined;
+    }
+    var started=-1;
+    var tick=function(now){
+      if(started<0)started=now;
+      var progress=Math.min(1,(now-started)/COUNT_UP_MS);
+      var next=progress>=1?target:Math.round(from+(target-from)*easeOutCubic(progress));
+      painted.current=next;
+      setShown(next);
+      if(progress<1)frame.current=requestAnimationFrame(tick);
+    };
+    frame.current=requestAnimationFrame(tick);
+    return function(){
+      if(frame.current!==0)cancelAnimationFrame(frame.current);
+      frame.current=0;
+    };
+  },[target,reduce]);
+  return shown;
+}
+
+/* ------------------------------------------------------------------ *
+ * Components
+ * ------------------------------------------------------------------ */
+
+function StatusDot(props){
+  return jsx("span",{className:"dsh-tf-dot","data-status":props.status,"aria-hidden":true});
+}
+
+function TaskStrip(props){
+  var tasks=props.tasks;
+  var t=props.t;
+  var shown=tasks.slice(0,MAX_TASKS);
+  var rest=tasks.length-shown.length;
+  var rows=shown.map(function(task){
+    return jsxs("li",{className:"dsh-tf-task","data-status":task.display,children:[
+      jsx("span",{className:"dsh-tf-taskdot","data-status":task.display,"aria-hidden":true},"dot"),
+      jsx("span",{className:"dsh-tf-tasksubject",title:task.subject,children:task.subject},"subject"),
+      jsx("span",{className:"dsh-tf-taskstatus",children:task.statusLabel},"status")
+    ]},task.id);
+  });
+  if(rest>0)rows.push(jsx("li",{className:"dsh-tf-more",children:t("tasks.more",{count:rest})},"more"));
+  return jsxs("div",{className:"dsh-tf-tasks",children:[
+    jsx("div",{className:"dsh-tf-taskshead",children:t("tasks.title")},"head"),
+    jsx("ul",{className:"dsh-tf-tasklist",children:rows},"list")
+  ]});
+}
+
+/**
+ * One agent, as a card. Both views render this same component, so the tree and
+ * the flowchart can never drift apart in what they show.
+ */
+function AgentNode(props){
+  var data=props.data;
+  var t=props.t;
+  var depth=props.depth;
+  var duration=activityDuration(data.timing,data.status,props.now);
+  var live=data.status==="running";
+  var label=depth===0?t("open.aria",{name:data.name}):t("open.ariaLevel",{name:data.name,level:depth});
+  var body=jsxs("span",{className:"dsh-tf-cardbody",children:[
+    jsxs("span",{className:"dsh-tf-nameline",children:[
+      jsx("span",{className:"dsh-tf-level","aria-hidden":true,children:t("level.badge",{level:depth})},"level"),
+      jsx("span",{className:"dsh-tf-name",title:data.name,children:data.name},"name"),
+      jsx("span",{className:"dsh-tf-role",children:data.roleLabel},"role")
+    ]},"nameline"),
+    jsxs("span",{className:"dsh-tf-metaline",children:[
+      jsx("span",{className:"dsh-tf-status","data-status":data.status,children:data.statusLabel},"status"),
+      duration===undefined?null:jsx("span",{className:"dsh-tf-duration",children:formatDuration(duration,t)},"duration")
+    ]},"metaline"),
+    data.activity===undefined?null:jsx("span",{className:"dsh-tf-activity","data-live":live?"true":"false",title:data.activity,children:data.activity},"activity"),
+    data.currentTaskTitle===undefined?null:jsx("span",{className:"dsh-tf-current",title:data.currentTaskTitle,children:data.currentTaskTitle},"current")
+  ]},"body");
+  var dot=jsx(StatusDot,{status:data.status},"dot");
+  // An external agent has no local Session, so it is a dashed leaf, not a button.
+  if(data.external){
+    return jsxs("div",{className:"dsh-tf-card","data-static":"true","data-external":"true","data-node-id":data.id,children:[dot,body]},"card");
+  }
+  return jsxs("button",{type:"button",className:"dsh-tf-card","data-node-id":data.id,"aria-label":label,onClick:function(){props.onOpen(data)},children:[dot,body]},"card");
+}
+
+/** One node and its task strip, in either view. */
+function NodeBody(props){
+  var data=props.data;
+  return jsxs("div",{className:"dsh-tf-nodecol",children:[
+    jsx(AgentNode,{data:data,t:props.t,now:props.now,depth:props.depth,onOpen:props.onOpen},"card"),
+    data.tasks.length===0?null:jsx(TaskStrip,{tasks:data.tasks,t:props.t},"strip")
+  ]},"col");
+}
+
+/** The entrance delay: deeper nodes and later siblings arrive later, capped. */
+function staggerOf(row){return Math.min((row.depth*4+row.sibling)*STAGGER_MS,MAX_STAGGER_MS)}
+
+/**
+ * Tree view: the hierarchy itself. Every row is indented by its depth and
+ * carries one rail per ancestor level, so a third-level agent is visibly a
+ * child of its second-level parent.
+ */
+function TreeView(props){
+  var layout=props.layout;
+  var model=props.model;
+  var t=props.t;
+  var now=props.now;
+  var rows=layout.rows.map(function(row){
+    var data=nodeDataOf(row,model,t);
+    var rails=[];
+    for(var level=0;level<row.depth;level++){
+      var join=level===row.depth-1;
+      var railProps={className:"dsh-tf-rail","data-join":join?"true":"false"};
+      if(join&&row.last)railProps["data-last"]="true";
+      rails.push(jsx("span",railProps,"rail:"+level));
+    }
+    return jsxs("div",{className:"dsh-tf-node dsh-tf-treenode","data-rank":row.rank,"data-depth":row.depth,style:{animationDelay:staggerOf(row)+"ms"},children:[
+      rails.length===0?null:jsx("span",{className:"dsh-tf-rails","aria-hidden":true,children:rails},"rails"),
+      jsx(NodeBody,{data:data,t:t,now:now,depth:row.depth,onOpen:props.onOpen},"body")
+    ]},"row:"+row.id);
+  });
+  return jsx("div",{className:"dsh-tf-tree",children:rows},"tree");
+}
+
+/**
+ * Flow view: the same tree as a node-and-edge diagram. The master sits at the
+ * top, one lane per team lead runs beneath it, and each lead's members run
+ * beneath their lead. Every edge is measured from the rendered nodes.
+ */
+function FlowView(props){
+  var layout=props.layout;
+  var model=props.model;
+  var t=props.t;
+  var now=props.now;
+  var edges=layout.edges;
+  var containerRef=useRef(null);
+  var state=useState([]);
+  var paths=state[0];
+  var setPaths=state[1];
+
+  // Measure after commit, again whenever the diagram's box changes, and once
+  // more on a window resize. A single rAF coalesces the bursts.
+  useEffect(function(){
+    var container=containerRef.current;
+    if(container===undefined||container===null)return undefined;
+    var frame=0;
+    var run=function(){
+      frame=0;
+      var next=measureEdges(container,edges);
+      if(next===null)return;
+      setPaths(function(before){return sameEdges(before,next)?before:next});
+    };
+    var schedule=function(){if(frame===0)frame=requestAnimationFrame(run)};
+    schedule();
+    var observer;
+    if(typeof ResizeObserver==="function"){
+      observer=new ResizeObserver(schedule);
+      observer.observe(container);
+    }
+    window.addEventListener("resize",schedule);
+    return function(){
+      if(frame!==0)cancelAnimationFrame(frame);
+      frame=0;
+      if(observer!==undefined)observer.disconnect();
+      window.removeEventListener("resize",schedule);
+    };
+  },[edges]);
+
+  // Pre-order rows: a depth-1 row opens a lane, and every row after it belongs
+  // to that lane until the next depth-1 row.
+  var lanes=[];
+  var lane;
+  for(var index=0;index<layout.rows.length;index++){
+    var row=layout.rows[index];
+    if(row.parentId===model.rootId){
+      lane={lead:row,members:[]};
+      lanes.push(lane);
+      continue;
+    }
+    if(lane!==undefined)lane.members.push(row);
+  }
+
+  var rootData=nodeDataOf(layout.rows[0],model,t);
+  var rootNode=jsxs("div",{className:"dsh-tf-node dsh-tf-flownode","data-rank":"root","data-depth":0,style:{animationDelay:"0ms"},children:[
+    jsx(AgentNode,{data:rootData,t:t,now:now,depth:0,onOpen:props.onOpen},"card"),
+    rootData.tasks.length===0?null:jsx(TaskStrip,{tasks:rootData.tasks,t:t},"strip")
+  ]},"rootnode");
+
+  var laneNodes=lanes.map(function(group){
+    var leadData=nodeDataOf(group.lead,model,t);
+    var leadNode=jsxs("div",{className:"dsh-tf-node dsh-tf-flownode","data-rank":group.lead.rank,"data-depth":group.lead.depth,style:{animationDelay:staggerOf(group.lead)+"ms"},children:[
+      jsx(AgentNode,{data:leadData,t:t,now:now,depth:group.lead.depth,onOpen:props.onOpen},"card"),
+      leadData.tasks.length===0?null:jsx(TaskStrip,{tasks:leadData.tasks,t:t},"strip")
+    ]},"lead:"+group.lead.id);
+    var members=group.members.map(function(member){
+      var data=nodeDataOf(member,model,t);
+      return jsxs("div",{className:"dsh-tf-node dsh-tf-flownode","data-rank":member.rank,"data-depth":member.depth,style:{animationDelay:staggerOf(member)+"ms",marginLeft:((member.depth-1)*10)+"px"},children:[
+        jsx(AgentNode,{data:data,t:t,now:now,depth:member.depth,onOpen:props.onOpen},"card"),
+        data.tasks.length===0?null:jsx(TaskStrip,{tasks:data.tasks,t:t},"strip")
+      ]},"member:"+member.id);
+    });
+    return jsxs("div",{className:"dsh-tf-lane",children:[leadNode,members]},"lane:"+group.lead.id);
+  });
+
+  var edgeNodes=paths.map(function(path){
+    var delay=Math.min(path.depth*STAGGER_MS,MAX_STAGGER_MS);
+    return jsxs("g",{children:[
+      jsx("path",{className:"dsh-tf-edge","data-state":path.state,d:path.d,pathLength:"1",style:{animationDelay:delay+"ms"}},"line"),
+      path.state==="running"?jsx("path",{className:"dsh-tf-edgeflow",d:path.d,pathLength:"1",style:{animationDelay:(delay+420)+"ms"}},"flow"):null
+    ]},path.key);
+  });
+
+  return jsxs("div",{className:"dsh-tf-flow",ref:containerRef,children:[
+    jsx("svg",{className:"dsh-tf-edges","aria-hidden":true,focusable:"false",width:"100%",height:"100%",children:edgeNodes},"edges"),
+    jsx("div",{className:"dsh-tf-flowroot",children:rootNode},"root"),
+    lanes.length===0?null:jsx("div",{className:"dsh-tf-lanes",children:laneNodes},"lanes")
+  ]},"flow");
+}
+
+/**
+ * One agent's avatar: the emoji on a tile tinted with its team's colour.
+ *
+ * Colour encodes the team, so a member's tile is the same hue as its lead's.
+ * The hex never reaches CSS: `hexToRgba` resolves it to `rgba()` here, because
+ * `color-mix()` is not guaranteed. The glyph is hidden from assistive
+ * technology, since the card's own text already names the agent.
+ */
+function RosterAvatar(props){
+  var tint=hexToRgba(rosterPalette[props.color],AVATAR_TINT_ALPHA);
+  var edge=hexToRgba(rosterPalette[props.color],AVATAR_EDGE_ALPHA);
+  // An unparseable colour leaves the tile on the panel's own tokens.
+  var style=tint===undefined?undefined:{background:tint,borderColor:edge};
+  return jsx("span",{className:"dsh-tf-avatar",style:style,children:
+    jsx("span",{className:"dsh-tf-avatarglyph","aria-hidden":true,children:props.emoji},"glyph")
+  },"avatar");
+}
+
+/**
+ * One roster entry as a quiet card: avatar, name, what the agent is for, and
+ * the tools it may use. A lead also names what it may spawn, and an agent that
+ * is running in this session carries the diagram's own status treatment,
+ * resolved by id from the model rather than from a second source.
+ */
+function RosterCard(props){
+  var entry=props.entry;
+  var t=props.t;
+  var live=props.live;
+  var kind=entry.kind;
+  var accent=hexToRgba(rosterPalette[entry.color],AVATAR_EDGE_ALPHA);
+  var style={animationDelay:(props.delay===undefined?0:props.delay)+"ms"};
+  if(accent!==undefined)style["--dsh-tf-team"]=accent;
+  var status=live===undefined?undefined:live.status;
+  var duration=live===undefined?undefined:activityDuration(live.timing,status,props.now);
+  var spawns=asArray(entry.spawns);
+  var liveBadge=live===undefined?null:jsxs("span",{className:"dsh-tf-rlive",children:[
+    jsx(StatusDot,{status:status},"dot"),
+    jsx("span",{className:"dsh-tf-status","data-status":status,children:live.statusLabel},"label"),
+    duration===undefined?null:jsx("span",{className:"dsh-tf-rdur",children:formatDuration(duration,t)},"duration")
+  ]},"live");
+  return jsxs("article",{className:"dsh-tf-rcard","data-kind":kind,style:style,children:[
+    jsx(RosterAvatar,{color:entry.color,emoji:entry.emoji},"avatar"),
+    jsxs("div",{className:"dsh-tf-rbody",children:[
+      jsxs("div",{className:"dsh-tf-rnameline",children:[
+        jsx("span",{className:"dsh-tf-rname",title:entry.id,children:entry.id},"name"),
+        jsx("span",{className:"dsh-tf-rkind",children:t("roster.kind."+kind)},"kind"),
+        liveBadge
+      ]},"nameline"),
+      jsx("p",{className:"dsh-tf-rvibe",children:entry.vibe},"vibe"),
+      live===undefined||live.activity===undefined?null:jsx("span",{className:"dsh-tf-activity","data-live":status==="running"?"true":"false",title:live.activity,children:live.activity},"activity"),
+      jsxs("div",{className:"dsh-tf-rmeta",children:[
+        jsxs("span",{className:"dsh-tf-rmetaitem",children:[
+          jsx("span",{className:"dsh-tf-rkey",children:t("roster.tools")},"key"),
+          jsx("span",{className:"dsh-tf-rtools",children:entry.tools},"value")
+        ]},"tools"),
+        spawns.length===0?null:jsxs("span",{className:"dsh-tf-rmetaitem",children:[
+          jsx("span",{className:"dsh-tf-rkey",children:t("roster.spawns")},"key"),
+          jsx("span",{className:"dsh-tf-rspawns",children:spawns.join(", ")},"value")
+        ]},"spawns")
+      ]},"meta")
+    ]},"body")
+  ]},"card:"+entry.id);
+}
+
+/**
+ * Roster view: the shipped catalog, grouped the way the panel reads it.
+ *
+ * The master is one full-width card, then one group per team: the lead, and
+ * its members nested beneath it and indented. Nothing here depends on
+ * liveness, so a session with nothing running still shows the whole roster —
+ * it is a reference surface, not only a live monitor.
+ */
+function RosterView(props){
+  var model=props.model;
+  var t=props.t;
+  var now=props.now;
+  var groups=useMemo(function(){return rosterGroups()},[]);
+  var agents=asArray(ROSTER.agents);
+  // Live status is looked up by id in the model the diagram reads. A roster
+  // entry with no Session in this panel has no card data, and shows no status.
+  var liveById=useMemo(function(){
+    var map=Object.create(null);
+    for(var entryIndex=0;entryIndex<agents.length;entryIndex++){
+      var found=rosterLiveOf(model,agents[entryIndex].id,t);
+      if(found!==undefined)map[agents[entryIndex].id]=found;
+    }
+    return map;
+  },[model,t,agents.length]);
+  var running=0;
+  for(var countIndex=0;countIndex<agents.length;countIndex++){
+    var counted=liveById[agents[countIndex].id];
+    if(counted!==undefined&&counted.status==="running")running++;
+  }
+  // One stagger scale for the whole panel: cards arrive in reading order.
+  var step=0;
+  var delayOf=function(){
+    var value=Math.min(step*STAGGER_MS,MAX_STAGGER_MS);
+    step+=1;
+    return value;
+  };
+
+  var head=jsxs("p",{className:"dsh-tf-rosterhead",children:[
+    jsx("span",{children:t("roster.summary",{teams:groups.teams.length,members:groups.members})},"summary"),
+    jsx("span",{className:"dsh-tf-rsep","aria-hidden":true,children:"·"},"sep"),
+    jsx("b",{children:t("roster.live",{live:running})},"live")
+  ]},"head");
+
+  var master=groups.master;
+  var masterCard=master===undefined?null:jsx(RosterCard,{entry:master,live:liveById[master.id],t:t,now:now,delay:delayOf()},"master");
+  var teamNodes=groups.teams.map(function(group){
+    var lead=group.lead;
+    var leadCard=jsx(RosterCard,{entry:lead,live:liveById[lead.id],t:t,now:now,delay:delayOf()},"lead:"+lead.id);
+    var memberNodes=group.members.map(function(member){
+      return jsx("li",{className:"dsh-tf-rmember",children:
+        jsx(RosterCard,{entry:member,live:liveById[member.id],t:t,now:now,delay:delayOf()},"card")
+      },"member:"+member.id);
+    });
+    return jsxs("div",{className:"dsh-tf-rteam",children:[
+      leadCard,
+      memberNodes.length===0?null:jsx("ul",{className:"dsh-tf-rmembers",children:memberNodes},"members")
+    ]},"team:"+lead.id);
+  });
+
+  return jsxs("div",{className:"dsh-tf-roster",children:[
+    head,
+    masterCard===null?null:jsx("div",{className:"dsh-tf-rroot",children:masterCard},"root"),
+    teamNodes.length===0?null:jsx("div",{className:"dsh-tf-rteams",children:teamNodes},"teams")
+  ]},"roster");
+}
+
+/**
+ * The view switcher: a segmented control, exposed as a tablist with roving
+ * tabindex and the arrow, Home and End keys a tablist is expected to answer.
+ */
+function ViewSwitcher(props){
+  var t=props.t;
+  var value=props.value;
+  var onChange=props.onChange;
+  var tabs=[
+    {id:VIEW_TREE,label:t("view.tree")},
+    {id:VIEW_FLOW,label:t("view.flow")},
+    {id:VIEW_ROSTER,label:t("view.roster")}
+  ];
+  var onKeyDown=function(event){
+    var current=-1;
+    for(var index=0;index<tabs.length;index++){if(tabs[index].id===value)current=index}
+    var next=-1;
+    if(event.key==="ArrowRight"||event.key==="ArrowDown")next=(current+1)%tabs.length;
+    else if(event.key==="ArrowLeft"||event.key==="ArrowUp")next=(current+tabs.length-1)%tabs.length;
+    else if(event.key==="Home")next=0;
+    else if(event.key==="End")next=tabs.length-1;
+    if(next<0)return;
+    event.preventDefault();
+    onChange(tabs[next].id);
+    var buttons=event.currentTarget.querySelectorAll('[role="tab"]');
+    if(buttons.length>next&&typeof buttons[next].focus==="function")buttons[next].focus();
+  };
+  var items=tabs.map(function(tab){
+    var selected=tab.id===value;
+    return jsx("button",{
+      type:"button",
+      role:"tab",
+      id:props.id+"-"+tab.id,
+      "aria-selected":selected,
+      "aria-controls":props.panelId,
+      tabIndex:selected?0:-1,
+      className:"dsh-tf-view",
+      "data-selected":selected?"true":"false",
+      onClick:function(){onChange(tab.id)},
+      children:tab.label
+    },tab.id);
+  });
+  return jsx("div",{className:"dsh-tf-views",role:"tablist","aria-label":t("view.aria"),onKeyDown:onKeyDown,children:items},"views");
+}
+
+/** One header statistic: the painted count, and the true one for assistive tech. */
+function StatChip(props){
+  return jsxs("span",{className:"dsh-tf-chip","data-tone":props.tone,children:[
+    jsx("span",{"aria-hidden":true,children:props.shown},"shown"),
+    jsx("span",{className:"dsh-tf-sr","aria-live":"polite","aria-atomic":"true",children:props.truth},"truth")
+  ]},props.name);
+}
+
+function TeamsFlowPanel(props){
+  var t=props.t;
+  var source=props.source;
+  var model=useSyncExternalStore(source.subscribe,source.getSnapshot,source.getSnapshot);
+  var state=useState(function(){return Date.now()});
+  var now=state[0];
+  var setNow=state[1];
+  var viewState=useState(VIEW_TREE);
+  var view=viewState[0];
+  var setView=viewState[1];
+  // A DOM id per mounted panel: retained panes for other Sessions stay in the
+  // document, so a fixed id would be duplicated.
+  var idRef=useRef(0);
+  if(idRef.current===0){panelSeq+=1;idRef.current=panelSeq}
+  var base="dsh-tf-panel-"+idRef.current;
+  var anyRunning=model.teams.some(function(team){return team.status==="running"});
+  var layout=useMemo(function(){return layoutOf(model)},[model]);
+  var runningCount=model.teamsActive+(model.rootStatus==="running"?1:0);
+  // Counts that ease between snapshots; the true values are rendered beside
+  // them for assistive technology.
+  var agents=useAnimatedNumber(layout.rows.length);
+  var running=useAnimatedNumber(runningCount);
+  var deepest=useAnimatedNumber(layout.deepest);
+  useEffect(function(){
+    // A display clock only: it advances the "active for" readout while a team
+    // runs. It never reads or refetches Session state.
+    if(!anyRunning)return undefined;
+    var timer=setInterval(function(){setNow(Date.now())},1000);
+    return function(){clearInterval(timer)};
+  },[anyRunning]);
+
+  // Follow every agent in the tree, including the lead, so each card can show
+  // what that agent is doing right now. Idempotent per Session id.
+  useEffect(function(){
+    var ensure=props.ensureActivity;
+    if(typeof ensure!=="function")return undefined;
+    ensure(model.rootId);
+    model.teams.forEach(function(team){if(!team.external)ensure(team.id)});
+    return undefined;
+  },[props.ensureActivity,model.rootId,model.teams.length]);
+
+  var handleOpen=function(data){
+    if(data.id===model.rootId){props.onOpenRoot(model.rootId);return}
+    props.onOpen(data);
+  };
+
+  // The switcher is shared by both branches below: the roster is a reference
+  // surface, so it stays reachable even in a session with no team yet.
+  var switcher=jsx(ViewSwitcher,{t:t,value:view,onChange:setView,id:base+"-view",panelId:base+"-diagram"},"views");
+  var head=jsxs("div",{className:"dsh-tf-head",children:[
+    jsx("span",{className:"dsh-tf-title",children:t("tab.title")},"title"),
+    switcher
+  ]},"head");
+
+  if(model.empty){
+    var emptyNotice=jsxs("div",{className:"dsh-tf-empty",children:[
+        jsx("p",{className:"dsh-tf-emptytitle",children:t("empty.title")},"title"),
+        jsx("p",{className:"dsh-tf-emptybody",children:t("empty.body")},"body"),
+        jsxs("ul",{className:"dsh-tf-emptylist",children:[
+          jsx("li",{children:t("empty.step1")},"step1"),
+          jsx("li",{children:t("empty.step2")},"step2")
+        ]},"list")
+      ]},"empty");
+    return jsxs("div",{className:"dsh-tf",children:[
+      head,
+      jsx("div",{className:"dsh-tf-diagram",id:base+"-diagram",role:"tabpanel","aria-labelledby":base+"-view-"+view,children:
+        view===VIEW_ROSTER
+          ?jsx(RosterView,{model:model,t:t,now:now},"roster")
+          :emptyNotice
+      },base+"-diagram")
+    ]},"panel");
+  }
+
+  var notices=[];
+  if(model.failure!==undefined){
+    notices.push(jsx("div",{className:"dsh-tf-notice","data-tone":"error",children:t("teams.failure",{message:model.failure})},"failure"));
+  }else if(!model.enabled){
+    notices.push(jsx("div",{className:"dsh-tf-notice","data-tone":"warn",children:t(model.hasBoard?"teams.off":"teams.disabled")},"off"));
+  }
+
+  var percent=model.tasksTotal===0?0:Math.round(model.tasksDone*100/model.tasksTotal);
+  var progressLabel=t("summary.progress",{done:model.tasksDone,total:model.tasksTotal});
+  var progress=model.tasksTotal===0?null:jsxs("div",{className:"dsh-tf-progress",children:[
+    jsx("div",{className:"dsh-tf-progressbar",role:"progressbar","aria-valuenow":model.tasksDone,"aria-valuemin":0,"aria-valuemax":model.tasksTotal,"aria-label":progressLabel,children:
+      jsx("div",{className:"dsh-tf-progressfill","data-active":model.tasksDone<model.tasksTotal?"true":"false",style:{width:percent+"%"}},"fill")
+    },"bar"),
+    jsx("div",{className:"dsh-tf-progresslabel","aria-hidden":true,children:progressLabel},"label")
+  ]},"progress");
+
+  var stats=jsxs("div",{className:"dsh-tf-summary",children:[
+    jsx(StatChip,{name:"agents",shown:t("summary.agents",{count:agents}),truth:t("summary.agents",{count:layout.rows.length})},"agents"),
+    jsx(StatChip,{name:"running",shown:t("summary.running",{count:running}),truth:t("summary.running",{count:runningCount}),tone:runningCount>0?"running":undefined},"running"),
+    jsx(StatChip,{name:"depth",shown:t("summary.depth",{depth:deepest}),truth:t("summary.depth",{depth:layout.deepest})},"depth")
+  ]},"stats");
+
+  var diagram=jsxs("div",{className:"dsh-tf-diagram",id:base+"-diagram",role:"tabpanel","aria-labelledby":base+"-view-"+view,children:[
+    view===VIEW_ROSTER
+      ?jsx(RosterView,{model:model,t:t,now:now},"roster")
+      :view===VIEW_FLOW
+        ?jsx(FlowView,{layout:layout,model:model,t:t,now:now,onOpen:handleOpen},"flow")
+        :jsx(TreeView,{layout:layout,model:model,t:t,now:now,onOpen:handleOpen},"tree")
+  ]},base+"-diagram");
+
+  return jsxs("div",{className:"dsh-tf",children:[
+    head,
+    stats,
+    progress,
+    notices,
+    diagram
+  ]},"panel");
+}
+
+/** The guide page's glyph for this tab type. */
+function TeamsFlowIcon(props){
+  var size=props!==undefined&&props!==null&&typeof props.size==="number"?props.size:16;
+  return jsx("svg",{width:size,height:size,viewBox:"0 0 36 36","aria-hidden":true,focusable:"false",children:jsxs("g",{fill:"none",stroke:"currentColor","stroke-width":3,"stroke-linecap":"round","stroke-linejoin":"round",children:[
+    jsx("path",{d:"M18 12v4"},"stem"),
+    jsx("path",{d:"M9 21v-5h18v5"},"branch"),
+    jsx("circle",{cx:18,cy:8,r:4,fill:"currentColor",stroke:"none"},"root"),
+    jsx("circle",{cx:9,cy:25,r:4,fill:"currentColor",stroke:"none"},"left"),
+    jsx("circle",{cx:27,cy:25,r:4,fill:"currentColor",stroke:"none"},"right")
+  ]})},"icon");
+}
+
+/* ------------------------------------------------------------------ *
+ * Plugin
+ * ------------------------------------------------------------------ */
+
+return {
+  inject:["slots","locale","sidebarRightTabs","sidebarRight","sessions","uiSession","uiSession.sessionStatus","uiWorkspace"],
+  apply:function(ctx){
+    var t=ctx.locale.bind(NS);
+    // A load marker: lets a support session confirm this exact build reached
+    // the page. Harmless and overwritten on every load.
+    try{document.documentElement.setAttribute("data-dsh-agent-teams-loaded","1")}catch(error){}
+    // One live-activity store for every agent this panel renders. It is built
+    // lazily, inside the session slot, because `ctx.remote` is not yet
+    // guaranteed when the plugin applies. A failure must not take the panel
+    // down with it, so the store stays optional.
+    var activity;
+    var activityFor=function(){
+      if(activity!==undefined)return activity;
+      try{
+        activity=createActivityStore(ctx.remote);
+        ctx.effect(function(){return function(){activity.releaseAll()}},"teams-flow: activity streams");
+      }catch(error){activity=null}
+      return activity;
+    };
+
+    ctx.effect(function(){
+      var style=document.createElement("style");
+      style.setAttribute("data-dsh-teams-flow","");
+      style.textContent=CSS;
+      document.head.appendChild(style);
+      return function(){style.remove()};
+    },"teams-flow: styles");
+
+    ctx.effect(function(){return ctx.locale.register(NS,{en:en,zh:zh})},"teams-flow: dictionaries");
+
+    // Stage one: what the tab type is. A page type, so it names no patterns.
+    ctx.effect(function(){return ctx.sidebarRightTabs.register({
+      id:TAB_ID,
+      kind:TAB_KIND,
+      keepMounted:true,
+      title:function(){return t("tab.title")},
+      guide:[{
+        id:"teams-flow",
+        order:10,
+        title:function(){return t("tab.title")},
+        description:function(){return t("tab.description")},
+        icon:TeamsFlowIcon
+      }]
+    })},"teams-flow: tab type");
+
+    var sources=new Map();
+    var sourceFor=function(sessionId){
+      var held=sources.get(sessionId);
+      if(held!==undefined)return held;
+      var created=createSource(ctx,sessionId,t,activityFor()||undefined);
+      sources.set(sessionId,created);
+      return created;
+    };
+    var openTeam=function(team){
+      if(team.external)return;
+      ctx.uiWorkspace.openSession({
+        parentSessionId:team.parentId,
+        childSessionId:team.id,
+        mode:team.mode
+      });
+    };
+    var openRoot=function(rootId){ctx.uiWorkspace.openSession(rootId)};
+
+    // Stage two: the body, keyed by the definition's own id.
+    ctx.effect(function(){return ctx.slots.inject("sidebar.right.pane.tab",function(){
+      return ctx.slots.register({
+        name:"sidebar.right.pane.tab",
+        key:TAB_ID,
+        locale:NS,
+        inject:function(sessionId){
+          var store=activityFor();
+          return {
+            source:sourceFor(sessionId),
+            // The panel must render even when the live stream is unavailable.
+            ensureActivity:store===undefined||store===null?function(){}:store.ensure,
+            onOpen:openTeam,
+            onOpenRoot:openRoot
+          };
+        }
+      },TeamsFlowPanel)
+    })},"teams-flow: tab body");
+
+    ctx.effect(function(){return function(){sources.clear()}},"teams-flow: source cache");
+
+    // A client-owned `/teamflow` command. Registered behind a nested inject so a
+    // profile without the command surface still loads the panel.
+    ctx.inject(["commandUi"],function(scope){
+      scope.effect(function(){return scope.commandUi.register({
+        name:"teamflow",
+        label:function(){return t("command.label")},
+        description:function(){return t("command.description")},
+        available:function(session){return Boolean(session!==undefined&&session!==null&&session.sessionId)},
+        ui:{
+          kind:"action",
+          run:function(){ctx.sidebarRight.openTab(TAB_KIND)}
+        }
+      })},"teams-flow: /teamflow command");
+    });
+
+    // Auto-reveal once per Session: the first time the on-screen Session's tree
+    // gains a subagent, open the tab. The per-Session guard means a later close
+    // is final. A reveal focuses the pane (`openWithPaneFocus`), so it is
+    // deferred while the user is composing text, and only for a bounded number
+    // of snapshot changes, so it never lands long after the moment it belonged to.
+    var revealed=new Set();
+    var deferred=new Map();
+    var checkReveal=function(){
+      var sessionId=ctx.sidebarRight.mounted.getSnapshot();
+      if(sessionId===undefined||revealed.has(sessionId))return;
+      var list=ctx.sessions.list.getSnapshot();
+      var values=list.projectionsBySession!==undefined?list.projectionsBySession[sessionId]:undefined;
+      var catalog=values!==undefined&&values.values!==undefined?values.values.subagentCatalog:undefined;
+      if(!Array.isArray(catalog)||catalog.length===0)return;
+      if(userIsTyping()){
+        var left=deferred.get(sessionId);
+        if(left===undefined){deferred.set(sessionId,MAX_DEFER);return}
+        if(left>0){deferred.set(sessionId,left-1);return}
+      }
+      deferred.delete(sessionId);
+      try{
+        ctx.sidebarRight.openTab(TAB_KIND);
+        revealed.add(sessionId);
+      }catch(error){
+        // No on-screen surface yet; the next snapshot change retries.
+      }
+    };
+    ctx.effect(function(){
+      var offs=[ctx.sessions.list.subscribe(checkReveal),ctx.sidebarRight.mounted.subscribe(checkReveal)];
+      return function(){for(var index=0;index<offs.length;index++)offs[index]()};
+    },"teams-flow: auto-reveal");
+  }
+};
+
+}});
