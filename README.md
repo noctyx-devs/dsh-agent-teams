@@ -10,6 +10,11 @@ hoped for in a prompt.
 [![DSH](https://img.shields.io/badge/dsh-0.3.0--rc.5-4f8cff)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+Lateral coordination is **empirically verified**, not just argued from source:
+two sibling agents exchanged messages directly without touching the root. See
+[docs/VERIFICATION.md](docs/VERIFICATION.md) for the transcript, and for the
+claims that remain unverified.
+
 ---
 
 ## Why this exists
@@ -212,6 +217,8 @@ Not yet implemented, and the reasons are documented in the issue tracker:
 - `cordis.patch.yml` — the nineteen preset declarations.
 - `locale/en.json`, `locale/zh.json` — display metadata.
 - `docs/DETAIL.md` — the detail page text.
+- `docs/VERIFICATION.md` — what was tested, what passed, and what is still
+  unverified.
 - `icon.svg` — the bundle icon.
 
 ## License
