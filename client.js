@@ -1650,9 +1650,9 @@ function RosterAvatar(props){
 
 /**
  * One roster entry as a quiet card: avatar, name, what the agent is for, and
- * the tools it may use. A lead also names what it may spawn, and an agent that
- * is running in this session carries the diagram's own status treatment,
- * resolved by id from the model rather than from a second source.
+ * the tools it may use. A lead also names what it may spawn, and an agent with
+ * a Session in this panel carries the diagram's own status treatment, resolved
+ * by id from the model rather than from a second source.
  */
 function RosterCard(props){
   var entry=props.entry;
@@ -1718,10 +1718,12 @@ function RosterView(props){
     }
     return map;
   },[model,t,agents.length]);
-  var running=0;
+  // "Live" means the agent has a Session in this panel right now, which is
+  // exactly the set of cards that carry a status. Running is the panel's own
+  // summary chip, so the roster header does not repeat it.
+  var live=0;
   for(var countIndex=0;countIndex<agents.length;countIndex++){
-    var counted=liveById[agents[countIndex].id];
-    if(counted!==undefined&&counted.status==="running")running++;
+    if(liveById[agents[countIndex].id]!==undefined)live++;
   }
   // One stagger scale for the whole panel: cards arrive in reading order.
   var step=0;
@@ -1734,7 +1736,7 @@ function RosterView(props){
   var head=jsxs("p",{className:"dsh-tf-rosterhead",children:[
     jsx("span",{children:t("roster.summary",{teams:groups.teams.length,members:groups.members})},"summary"),
     jsx("span",{className:"dsh-tf-rsep","aria-hidden":true,children:"·"},"sep"),
-    jsx("b",{children:t("roster.live",{live:running})},"live")
+    jsx("b",{children:t("roster.live",{live:live})},"live")
   ]},"head");
 
   var master=groups.master;
