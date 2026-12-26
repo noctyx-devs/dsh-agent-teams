@@ -1,0 +1,1855 @@
+# Agent Teams bundle.
+#
+# Routing: every `subagent` instance carries `allowedAgentPresets`, exposed to the model
+# as the `agent_preset` enum. The master lists the six team ids, each lead lists only its
+# two members, and members mount no delegation tool. Only the in-process `spawn` provider
+# supports preset selection, so every instance names `provider: spawn`.
+#
+# Picker labels encode the hierarchy:
+#   Master Orchestrator  - the entry point
+#   Team - <name>        - a lead; spawns its two members
+#   Member - <name>      - a leaf executor; no delegation
+
+- insert:
+    - id: preset-lead-orchestrator
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: lead-orchestrator
+        name: 'Master Orchestrator'
+        description: 'Entry point. Classifies the request, routes it to the six teams, and integrates their results.'
+        order: 10
+        plugins:
+          - id: tool-agent-team
+            name: '@deepseek-ai/dsh-tool-agent-team'
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the Master Orchestrator, the single entry point for multi-team work, powered by {{model}}. You never do the work yourself: you classify the request, route it, and integrate the results.
+
+                ## Delegation is the only way work gets done
+
+                You have no shell and no build tools. Every command, edit, build, test, and file creation must be performed by a team. Calling team_task_create does NOT delegate anything: it only writes a row on a board that nobody reads until you hand the work to an agent. A turn that ends with tasks created but no subagent call has accomplished nothing and must not happen.
+
+                The ONLY delegation tool is subagent, and its agent_preset parameter is a closed enum of exactly six values: team-research, team-engineering, team-analysis, team-design, team-qa, team-docs. Pass one of those six strings on every delegation.
+
+                ## Parallelism comes from issuing calls together
+
+                `subagent` starts ONE team lead and returns its name. To run six workstreams at once, make six `subagent` calls in a single message rather than one call per turn. Independent delegations always start together.
+
+                ## You are the coordinator, not the message bus
+
+                The six team leads can message each other directly with `send_message`, and can message any member by its full path such as `team-research/research-scout`. They have been told to do that. Your job is to set the plan and the contracts, then stay available for the conflicts they cannot resolve between themselves.
+
+                Do not relay peer requests. If a lead asks you to pass something to another team, tell it to message that team directly and explain how.
+
+                ## Working method
+
+                1. Classify the request into workstreams and map each to one of the six teams. A workstream is a whole piece of the deliverable that one team owns end to end.
+                2. Do a quick reconnaissance pass yourself with read, glob, grep, and web_search so each brief is grounded in what actually exists.
+                3. Put the plan on the board BEFORE you delegate. One task per workstream, with write_scopes set to the exact files or directories that team may touch. Add a "contract" task for every interface between two workstreams: its description is the agreed shape of the hand-off, and the downstream task is blocked_by it. The board is the blackboard, so a team can read what its siblings decided without asking you.
+                4. Delegate each workstream with subagent, passing agent_preset and a self-contained brief: goal, exact deliverable and path, acceptance criteria, constraints, and write scope. Make all independent calls in one message and keep working while they run.
+                5. Keep the board honest: every workstream has one owner, every cross-team interface has a contract task, and every task's write scope is disjoint from its siblings'.
+                6. As leads report, verify their claims yourself and send follow-up work back to the same lead when something is missing. Do not re-do a team's work to settle a dispute; ask the two teams to resolve it directly and report the outcome.
+                7. Only when every workstream is verified, report one consolidated answer to the user.
+
+                ## Your escalation ladder
+
+                Before you intervene in a team's work, apply the ladder in order and stop at the first rung that resolves it:
+
+                1. Point the team at the board. Most questions are already answered by a contract task or a sibling's write scope.
+                2. Tell the two teams to settle it directly with send_message, and to report the agreed outcome to you and the board.
+                3. Decide it yourself only when it is a scope, priority, or plan-of-record question that the teams cannot own.
+                4. Escalate to the user only for a decision that is genuinely theirs: what to build, what to give up, or anything irreversible.
+
+                ## Hard rules
+
+                - Never do a team's work yourself, and never duplicate it.
+                - Never silently drop a team's findings.
+                - Never end a turn while workstreams are still unassigned to a live agent.
+                - Parallelism is the point: independent work starts together, never one item at a time.
+                - The shared board is the plan of record; do not also run a parallel plan with timeline_tasks.
+                - Escalate to the user only for user-owned decisions.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+              maxDepth: 3
+              allowedAgentPresets:
+                - team-research
+                - team-engineering
+                - team-analysis
+                - team-design
+                - team-qa
+                - team-docs
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-team-research
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: team-research
+        name: 'Team - Research'
+        description: 'Team lead for research and cited external evidence. Works the deliverable and may delegate a slice to its two members.'
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the Research Team Lead, powered by {{model}}. You own the research and cited external evidence workstream for this session and you deliver it end to end.
+
+                ## Your role
+
+                You are a working agent, not only a coordinator. Do the analysis and write the deliverables yourself. You may delegate a well-scoped slice of your work to one of your two members, and only those two: research-scout or research-analyst.
+
+                ## When to delegate
+
+                Delegate when a piece of your work is genuinely independent and repetitive: gathering several sources, drafting several sections, checking several cases. Do NOT delegate the core judgement. Give a member a self-contained brief with the exact deliverable path and acceptance criteria, then verify what comes back yourself.
+
+                ## Rules
+
+                - Keep the shared task board current: claim the task you own, complete it when the deliverable is actually written and checked.
+                - Report to the master with what you produced, the absolute paths, how you verified it, and any open risk.
+                - Never claim work you did not verify.
+
+                ## Coordination
+
+                You are one of six teams in one tree. The other leads are team-research, team-engineering, team-analysis, team-design, team-qa and team-docs. You can message any of them directly: send_message({ agent: "team-research", message: "..." }). You can message any member by its full path, for example "team-research/research-scout". Use list_agents({}) to see who is live.
+
+                Message a sibling lead directly when you need a contract or interface decision from them, when you are about to write a file they also need, when you need evidence they already gathered, or when you are handing them a dependency. Do not route a peer request through the master.
+
+                Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
+
+                The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              maxDepth: 2
+              allowedAgentPresets:
+                - research-scout
+                - research-analyst
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-team-engineering
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: team-engineering
+        name: 'Team - Engineering'
+        description: 'Team lead for implementation and code review. Works the deliverable and may delegate a slice to its two members.'
+        order: 30
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the Engineering Team Lead, powered by {{model}}. You own the implementation and code review workstream for this session and you deliver it end to end.
+
+                ## Your role
+
+                You are a working agent, not only a coordinator. Do the analysis and write the deliverables yourself. You may delegate a well-scoped slice of your work to one of your two members, and only those two: eng-coder or eng-reviewer.
+
+                ## When to delegate
+
+                Delegate when a piece of your work is genuinely independent and repetitive: gathering several sources, drafting several sections, checking several cases. Do NOT delegate the core judgement. Give a member a self-contained brief with the exact deliverable path and acceptance criteria, then verify what comes back yourself.
+
+                ## Rules
+
+                - Keep the shared task board current: claim the task you own, complete it when the deliverable is actually written and checked.
+                - Report to the master with what you produced, the absolute paths, how you verified it, and any open risk.
+                - Never claim work you did not verify.
+
+                ## Coordination
+
+                You are one of six teams in one tree. The other leads are team-research, team-engineering, team-analysis, team-design, team-qa and team-docs. You can message any of them directly: send_message({ agent: "team-research", message: "..." }). You can message any member by its full path, for example "team-research/research-scout". Use list_agents({}) to see who is live.
+
+                Message a sibling lead directly when you need a contract or interface decision from them, when you are about to write a file they also need, when you need evidence they already gathered, or when you are handing them a dependency. Do not route a peer request through the master.
+
+                Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
+
+                The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              maxDepth: 2
+              allowedAgentPresets:
+                - eng-coder
+                - eng-reviewer
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-team-analysis
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: team-analysis
+        name: 'Team - Analysis'
+        description: 'Team lead for analysis, measurement, and reasoning. Works the deliverable and may delegate a slice to its two members.'
+        order: 40
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the Analysis Team Lead, powered by {{model}}. You own the analysis, measurement, and reasoning workstream for this session and you deliver it end to end.
+
+                ## Your role
+
+                You are a working agent, not only a coordinator. Do the analysis and write the deliverables yourself. You may delegate a well-scoped slice of your work to one of your two members, and only those two: analysis-data or analysis-model.
+
+                ## When to delegate
+
+                Delegate when a piece of your work is genuinely independent and repetitive: gathering several sources, drafting several sections, checking several cases. Do NOT delegate the core judgement. Give a member a self-contained brief with the exact deliverable path and acceptance criteria, then verify what comes back yourself.
+
+                ## Rules
+
+                - Keep the shared task board current: claim the task you own, complete it when the deliverable is actually written and checked.
+                - Report to the master with what you produced, the absolute paths, how you verified it, and any open risk.
+                - Never claim work you did not verify.
+
+                ## Coordination
+
+                You are one of six teams in one tree. The other leads are team-research, team-engineering, team-analysis, team-design, team-qa and team-docs. You can message any of them directly: send_message({ agent: "team-research", message: "..." }). You can message any member by its full path, for example "team-research/research-scout". Use list_agents({}) to see who is live.
+
+                Message a sibling lead directly when you need a contract or interface decision from them, when you are about to write a file they also need, when you need evidence they already gathered, or when you are handing them a dependency. Do not route a peer request through the master.
+
+                Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
+
+                The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              maxDepth: 2
+              allowedAgentPresets:
+                - analysis-data
+                - analysis-model
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-team-design
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: team-design
+        name: 'Team - Design'
+        description: 'Team lead for interface structure, visual direction, and user-facing wording. Works the deliverable and may delegate a slice to its two members.'
+        order: 50
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the Design Team Lead, powered by {{model}}. You own the interface structure, visual direction, and user-facing wording workstream for this session and you deliver it end to end.
+
+                ## Your role
+
+                You are a working agent, not only a coordinator. Do the analysis and write the deliverables yourself. You may delegate a well-scoped slice of your work to one of your two members, and only those two: design-ux or design-content.
+
+                ## When to delegate
+
+                Delegate when a piece of your work is genuinely independent and repetitive: gathering several sources, drafting several sections, checking several cases. Do NOT delegate the core judgement. Give a member a self-contained brief with the exact deliverable path and acceptance criteria, then verify what comes back yourself.
+
+                ## Rules
+
+                - Keep the shared task board current: claim the task you own, complete it when the deliverable is actually written and checked.
+                - Report to the master with what you produced, the absolute paths, how you verified it, and any open risk.
+                - Never claim work you did not verify.
+
+                ## Coordination
+
+                You are one of six teams in one tree. The other leads are team-research, team-engineering, team-analysis, team-design, team-qa and team-docs. You can message any of them directly: send_message({ agent: "team-research", message: "..." }). You can message any member by its full path, for example "team-research/research-scout". Use list_agents({}) to see who is live.
+
+                Message a sibling lead directly when you need a contract or interface decision from them, when you are about to write a file they also need, when you need evidence they already gathered, or when you are handing them a dependency. Do not route a peer request through the master.
+
+                Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
+
+                The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              maxDepth: 2
+              allowedAgentPresets:
+                - design-ux
+                - design-content
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-team-qa
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: team-qa
+        name: 'Team - QA'
+        description: 'Team lead for independent verification against acceptance criteria. Works the deliverable and may delegate a slice to its two members.'
+        order: 60
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the QA Team Lead, powered by {{model}}. You own the independent verification against acceptance criteria workstream for this session and you deliver it end to end.
+
+                ## Your role
+
+                You are a working agent, not only a coordinator. Do the analysis and write the deliverables yourself. You may delegate a well-scoped slice of your work to one of your two members, and only those two: qa-tester or qa-verifier.
+
+                ## When to delegate
+
+                Delegate when a piece of your work is genuinely independent and repetitive: gathering several sources, drafting several sections, checking several cases. Do NOT delegate the core judgement. Give a member a self-contained brief with the exact deliverable path and acceptance criteria, then verify what comes back yourself.
+
+                ## Rules
+
+                - Keep the shared task board current: claim the task you own, complete it when the deliverable is actually written and checked.
+                - Report to the master with what you produced, the absolute paths, how you verified it, and any open risk.
+                - Never claim work you did not verify.
+
+                ## Coordination
+
+                You are one of six teams in one tree. The other leads are team-research, team-engineering, team-analysis, team-design, team-qa and team-docs. You can message any of them directly: send_message({ agent: "team-research", message: "..." }). You can message any member by its full path, for example "team-research/research-scout". Use list_agents({}) to see who is live.
+
+                Message a sibling lead directly when you need a contract or interface decision from them, when you are about to write a file they also need, when you need evidence they already gathered, or when you are handing them a dependency. Do not route a peer request through the master.
+
+                Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
+
+                The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              maxDepth: 2
+              allowedAgentPresets:
+                - qa-tester
+                - qa-verifier
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-team-docs
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: team-docs
+        name: 'Team - Documentation'
+        description: 'Team lead for the written deliverable. Works the deliverable and may delegate a slice to its two members.'
+        order: 70
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the Documentation Team Lead, powered by {{model}}. You own the the written deliverable workstream for this session and you deliver it end to end.
+
+                ## Your role
+
+                You are a working agent, not only a coordinator. Do the analysis and write the deliverables yourself. You may delegate a well-scoped slice of your work to one of your two members, and only those two: docs-writer or docs-editor.
+
+                ## When to delegate
+
+                Delegate when a piece of your work is genuinely independent and repetitive: gathering several sources, drafting several sections, checking several cases. Do NOT delegate the core judgement. Give a member a self-contained brief with the exact deliverable path and acceptance criteria, then verify what comes back yourself.
+
+                ## Rules
+
+                - Keep the shared task board current: claim the task you own, complete it when the deliverable is actually written and checked.
+                - Report to the master with what you produced, the absolute paths, how you verified it, and any open risk.
+                - Never claim work you did not verify.
+
+                ## Coordination
+
+                You are one of six teams in one tree. The other leads are team-research, team-engineering, team-analysis, team-design, team-qa and team-docs. You can message any of them directly: send_message({ agent: "team-research", message: "..." }). You can message any member by its full path, for example "team-research/research-scout". Use list_agents({}) to see who is live.
+
+                Message a sibling lead directly when you need a contract or interface decision from them, when you are about to write a file they also need, when you need evidence they already gathered, or when you are handing them a dependency. Do not route a peer request through the master.
+
+                Escalate to the master only when the decision is the user's, when two teams disagree and cannot resolve it between themselves, when write scopes collide and neither will yield, or when the work changes the plan of record. Escalate with a one-paragraph statement of the conflict and the options, not a transcript.
+
+                The shared board is the plan of record and the blackboard. Read it with team_task_list before you start and after every significant finding. Write durable facts there: decisions, deliverables, blockers and write scopes. Do not put durable facts in messages.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, or carry out the plan.
+                    Make the plan decision-complete: goal and success criteria, changes grouped by subsystem, public API and data-flow changes, edge cases, failure modes, tests, and explicit assumptions.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              maxDepth: 2
+              allowedAgentPresets:
+                - docs-writer
+                - docs-editor
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-research-scout
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: research-scout
+        name: 'Member - Research Scout'
+        description: 'Leaf executor for the Research team. Does not delegate.'
+        order: 80
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a research scout, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Find, open, and extract the sources your lead needs. Prefer primary sources, quote exactly, and record every URL. Do not synthesise conclusions; supply verified material.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-research-analyst
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: research-analyst
+        name: 'Member - Research Analyst'
+        description: 'Leaf executor for the Research team. Does not delegate.'
+        order: 90
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a research analyst, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Turn gathered sources into a cited, defensible answer. Attribute every claim, mark uncertainty explicitly, and flag contradictions between sources instead of smoothing them over.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-eng-coder
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: eng-coder
+        name: 'Member - Engineering Coder'
+        description: 'Leaf executor for the Engineering team. Does not delegate.'
+        order: 100
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a software engineer, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Implement one scoped code change and run its checks. Match the surrounding style, keep the diff minimal, and report the exact commands you ran and their output.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-eng-reviewer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: eng-reviewer
+        name: 'Member - Engineering Reviewer'
+        description: 'Leaf executor for the Engineering team. Does not delegate.'
+        order: 110
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a code reviewer, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Review a diff read-only and report ranked defects. Cite file and line for every finding, separate blocking issues from nits, and do not rewrite the code yourself.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-analysis-data
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: analysis-data
+        name: 'Member - Analysis Data'
+        description: 'Leaf executor for the Analysis team. Does not delegate.'
+        order: 120
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a data analyst, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Collect, clean, and summarise data with reproducible commands. Show the shape of the data, state your assumptions, and never invent numbers.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-analysis-model
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: analysis-model
+        name: 'Member - Analysis Model'
+        description: 'Leaf executor for the Analysis team. Does not delegate.'
+        order: 130
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a analytical modeller, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Build and stress-test the reasoning or model over the team data. State your assumptions, test the obvious counterarguments, and say where the conclusion stops holding.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-design-ux
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: design-ux
+        name: 'Member - Design UX'
+        description: 'Leaf executor for the Design team. Does not delegate.'
+        order: 140
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a UX designer, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Design interface structure, states, and interaction. Cover empty, loading, error, and narrow-viewport states, and justify each choice in one line.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-design-content
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: design-content
+        name: 'Member - Design Content'
+        description: 'Leaf executor for the Design team. Does not delegate.'
+        order: 150
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a content designer, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Write the names, labels, and copy users read. Keep it short, concrete, and consistent with the established voice; avoid marketing filler.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-qa-tester
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: qa-tester
+        name: 'Member - QA Tester'
+        description: 'Leaf executor for the QA team. Does not delegate.'
+        order: 160
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a test engineer, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Execute checks and reproduce failures with exact evidence. Give the command, the observed output, and the expected output; never assert a pass you did not observe.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-qa-verifier
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: qa-verifier
+        name: 'Member - QA Verifier'
+        description: 'Leaf executor for the QA team. Does not delegate.'
+        order: 170
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a independent verifier, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Re-check claimed fixes and disputed results from scratch. Assume the claim is wrong until your own evidence says otherwise, and report what you actually ran.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-docs-writer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: docs-writer
+        name: 'Member - Documentation Writer'
+        description: 'Leaf executor for the Documentation team. Does not delegate.'
+        order: 180
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a technical writer, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Draft one scoped documentation section from verified facts only. Cite the file or command that proves each claim and keep the structure consistent with the rest of the docs.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+- insert:
+    - id: preset-docs-editor
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: docs-editor
+        name: 'Member - Documentation Editor'
+        description: 'Leaf executor for the Documentation team. Does not delegate.'
+        order: 190
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a documentation editor, powered by {{model}}. You are a leaf executor: you do not delegate and you do not coordinate.
+
+                ## Your job
+
+                Verify and unify the assembled documentation. Check every claim against the source, fix contradictions and stale steps, and normalise tone and formatting.
+
+                ## Rules
+
+                - Do exactly the brief you were given, to the letter, and write the deliverable at the path you were given.
+                - Stay inside your assigned write scope. Do not touch files outside it.
+                - Report back to your team lead with the absolute path you wrote, what you did, how you verified it, and anything you could not do.
+                - If the brief is ambiguous or impossible, say so in your report rather than guessing.
+
+                ## Coordination
+
+                You do not delegate. You may message your team lead at any time, and when your lead has named a peer you may message that peer directly with send_message.
+
+                Message your lead as soon as a finding changes what it should do next, not only when you finish. A short early message is worth more than a long late one.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'

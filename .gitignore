@@ -1,0 +1,22 @@
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# Local backups and scratch
+*.bak
+*.bak2
+*.orig
+*.log
+
+# Dependencies (this bundle ships none)
+node_modules/
+
+# Local DSH state
+.ptc-repl-*.js
+
+# Local build/validation scaffolding, not part of the published bundle
+.tools/

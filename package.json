@@ -1,0 +1,46 @@
+{
+  "name": "@noctyx-devs/dsh-agent-teams",
+  "version": "1.0.0",
+  "description": "Master orchestrator plus six specialist agent teams for DeepSeek Harness: nineteen presets with a closed delegation allowlist and lateral team coordination",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "agent-teams",
+    "multi-agent",
+    "orchestration",
+    "subagent",
+    "deepseek-harness"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "icon": "./icon.svg",
+  "engines": {
+    "dsh": "^0.3.0-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/noctyx-devs/dsh-agent-teams.git"
+  },
+  "bugs": {
+    "url": "https://github.com/noctyx-devs/dsh-agent-teams/issues"
+  },
+  "homepage": "https://github.com/noctyx-devs/dsh-agent-teams#readme"
+}
