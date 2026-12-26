@@ -16,7 +16,9 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PATCH = join(HERE, '..', 'cordis.patch.yml');
 const VALIDATOR = join(HERE, 'validate-preset.mjs');
-const source = readFileSync(PATCH, 'utf8');
+// Normalise line endings: a checkout on Windows may have written CRLF, and the
+// mutations below are written against LF. The validator itself tolerates either.
+const source = readFileSync(PATCH, 'utf8').replace(/\r\n/g, '\n');
 
 const cases = [
   {
@@ -73,6 +75,23 @@ const cases = [
     name: 'a persona loses its prefix',
     mutate: (text) => text.replace(/^(\s+)prefix: \|$/m, '$1prefix: ""'),
     expect: /persona has no prefix/,
+  },
+  {
+    // This is the exact bug that broke the live overlay once: an inserted block
+    // written at column 0 ends the `prefix: |` scalar early, and the host parser
+    // then fails on the following line as a bare node.
+    name: 'a block scalar ends early',
+    mutate: (text) => {
+      const at = text.indexOf('**Never self-approve.**');
+      if (at < 0) throw new Error('the self-approve rule is missing');
+      const lineStart = text.lastIndexOf('\n', at) + 1;
+      const lineEnd = text.indexOf('\n', at);
+      const line = text.slice(lineStart, lineEnd);
+      const indent = line.slice(0, line.length - line.trimStart().length);
+      const body = line.trim();
+      return `${text.slice(0, lineStart)}${body}\n${indent}continuation\n${text.slice(lineEnd + 1)}`;
+    },
+    expect: /unexpected top-level content/,
   },
 ];
 

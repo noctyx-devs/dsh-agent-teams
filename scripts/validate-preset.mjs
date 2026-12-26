@@ -310,6 +310,24 @@ for (const preset of presets) {
   }
 }
 
+// 9. Every non-empty line at column 0 must be a top-level `- insert:` row.
+//
+// This file is a list of `- insert:` entries, so nothing else belongs at
+// column 0. A line there that is not one is almost always a block scalar that
+// ended early — for example a `prefix: |` whose inserted body was written at
+// column 0. The host's YAML parser then reads the following line as a bare node
+// and fails with "Unexpected alias at node end", which breaks the whole overlay.
+// A lenient block parser cannot see this, so it is checked explicitly.
+const rawLines = text.split('\n');
+for (let index = 0; index < rawLines.length; index += 1) {
+  const line = rawLines[index];
+  const trimmed = line.trim();
+  if (trimmed === '' || trimmed.startsWith('#')) continue;
+  if (/^- insert:\s*$/.test(line)) continue;
+  if (/^\s/.test(line)) continue;
+  fail(`line ${index + 1}: unexpected top-level content, usually a block scalar that ended early: ${trimmed.slice(0, 70)}`);
+}
+
 // ------------------------------------------------------------------ report
 
 for (const message of notes) console.log(`note  ${message}`);

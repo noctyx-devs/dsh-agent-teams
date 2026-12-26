@@ -205,7 +205,11 @@
 
                 A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
 
-                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
+                **Never self-approve.** An agent that held any claim on a task cannot be the one that accepts it. If you are the accountable owner, hand the task to a member that never touched it, or ask the user to verify. A review written by the author is not a review.
+
+                **Attempts are generations.** An update carrying an attempt older than the task's current attempt is stale: drop it, do not merge it. A retry never inherits the previous attempt's evidence, so a passing verdict from attempt 1 does not satisfy attempt 2. When you take over a task another agent held, increment the attempt before you act.
+
+                **A contract that cannot be honestly satisfied is a planning defect.** If a task's acceptance or scope cannot be met, a verify command that cannot pass, or a write scope that forbids the file the objective requires, stop and escalate. Do not complete it and do not fail it. Escalating is the correct outcome; burning rounds against an unsatisfiable contract is not.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -343,7 +347,11 @@
 
                 A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
 
-                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
+                **Never self-approve.** An agent that held any claim on a task cannot be the one that accepts it. If you are the accountable owner, hand the task to a member that never touched it, or ask the user to verify. A review written by the author is not a review.
+
+                **Attempts are generations.** An update carrying an attempt older than the task's current attempt is stale: drop it, do not merge it. A retry never inherits the previous attempt's evidence, so a passing verdict from attempt 1 does not satisfy attempt 2. When you take over a task another agent held, increment the attempt before you act.
+
+                **A contract that cannot be honestly satisfied is a planning defect.** If a task's acceptance or scope cannot be met, a verify command that cannot pass, or a write scope that forbids the file the objective requires, stop and escalate. Do not complete it and do not fail it. Escalating is the correct outcome; burning rounds against an unsatisfiable contract is not.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -481,7 +489,11 @@
 
                 A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
 
-                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
+                **Never self-approve.** An agent that held any claim on a task cannot be the one that accepts it. If you are the accountable owner, hand the task to a member that never touched it, or ask the user to verify. A review written by the author is not a review.
+
+                **Attempts are generations.** An update carrying an attempt older than the task's current attempt is stale: drop it, do not merge it. A retry never inherits the previous attempt's evidence, so a passing verdict from attempt 1 does not satisfy attempt 2. When you take over a task another agent held, increment the attempt before you act.
+
+                **A contract that cannot be honestly satisfied is a planning defect.** If a task's acceptance or scope cannot be met, a verify command that cannot pass, or a write scope that forbids the file the objective requires, stop and escalate. Do not complete it and do not fail it. Escalating is the correct outcome; burning rounds against an unsatisfiable contract is not.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -619,7 +631,11 @@
 
                 A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
 
-                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
+                **Never self-approve.** An agent that held any claim on a task cannot be the one that accepts it. If you are the accountable owner, hand the task to a member that never touched it, or ask the user to verify. A review written by the author is not a review.
+
+                **Attempts are generations.** An update carrying an attempt older than the task's current attempt is stale: drop it, do not merge it. A retry never inherits the previous attempt's evidence, so a passing verdict from attempt 1 does not satisfy attempt 2. When you take over a task another agent held, increment the attempt before you act.
+
+                **A contract that cannot be honestly satisfied is a planning defect.** If a task's acceptance or scope cannot be met, a verify command that cannot pass, or a write scope that forbids the file the objective requires, stop and escalate. Do not complete it and do not fail it. Escalating is the correct outcome; burning rounds against an unsatisfiable contract is not.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -757,7 +773,11 @@
 
                 A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
 
-                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
+                **Never self-approve.** An agent that held any claim on a task cannot be the one that accepts it. If you are the accountable owner, hand the task to a member that never touched it, or ask the user to verify. A review written by the author is not a review.
+
+                **Attempts are generations.** An update carrying an attempt older than the task's current attempt is stale: drop it, do not merge it. A retry never inherits the previous attempt's evidence, so a passing verdict from attempt 1 does not satisfy attempt 2. When you take over a task another agent held, increment the attempt before you act.
+
+                **A contract that cannot be honestly satisfied is a planning defect.** If a task's acceptance or scope cannot be met, a verify command that cannot pass, or a write scope that forbids the file the objective requires, stop and escalate. Do not complete it and do not fail it. Escalating is the correct outcome; burning rounds against an unsatisfiable contract is not.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -895,7 +915,11 @@
 
                 A task is not complete on your word. Before you mark one complete, an independent check must have passed: a reviewer verdict, a command that ran, or a re-read against the acceptance criteria. Put that evidence in the task note. If the only evidence is your own summary, the task is not done.
 
-                When you take over a task another agent held, or re-open one that was already completed, write a new attempt number into the task details and treat any update carrying an older attempt as stale. A late result from a replaced member must not overwrite a newer one.
+                **Never self-approve.** An agent that held any claim on a task cannot be the one that accepts it. If you are the accountable owner, hand the task to a member that never touched it, or ask the user to verify. A review written by the author is not a review.
+
+                **Attempts are generations.** An update carrying an attempt older than the task's current attempt is stale: drop it, do not merge it. A retry never inherits the previous attempt's evidence, so a passing verdict from attempt 1 does not satisfy attempt 2. When you take over a task another agent held, increment the attempt before you act.
+
+                **A contract that cannot be honestly satisfied is a planning defect.** If a task's acceptance or scope cannot be met, a verify command that cannot pass, or a write scope that forbids the file the objective requires, stop and escalate. Do not complete it and do not fail it. Escalating is the correct outcome; burning rounds against an unsatisfiable contract is not.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
