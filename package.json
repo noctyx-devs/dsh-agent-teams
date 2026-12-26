@@ -27,6 +27,10 @@
     "LICENSE"
   ],
   "icon": "./icon.svg",
+  "scripts": {
+    "validate": "node scripts/validate-preset.mjs",
+    "test": "node scripts/test-validator.mjs"
+  },
   "engines": {
     "dsh": "^0.3.0-rc.5"
   },
