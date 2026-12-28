@@ -36,6 +36,7 @@ var AVATAR_TINT_ALPHA=0.16;
 var AVATAR_EDGE_ALPHA=0.44;
 /** How many peer messages one agent's fold keeps for excerpts and times. */
 var MAX_PEER_LOG=200;
+var MAX_AUDIT=80;
 /** How many escalation rows the log draws before it reports the rest. */
 var MAX_ESCALATIONS=20;
 /** Characters kept of one escalation message, before it is elided. */
@@ -179,7 +180,7 @@ var ROSTER={
       "emoji": "🔎",
       "color": "blue",
       "vibe": "Sweeps sources and extracts the passages that matter.",
-      "tools": "search, web, read"
+      "tools": "search, web, read, scoped writes"
     },
     {
       "id": "research-analyst",
@@ -188,7 +189,7 @@ var ROSTER={
       "emoji": "🧠",
       "color": "blue",
       "vibe": "Turns scattered sources into one cited, defensible answer.",
-      "tools": "read, write"
+      "tools": "read, web, citations, write"
     },
     {
       "id": "eng-coder",
@@ -197,7 +198,7 @@ var ROSTER={
       "emoji": "⌨️",
       "color": "indigo",
       "vibe": "Implements one scoped change and runs its checks.",
-      "tools": "read, write, shell"
+      "tools": "read, write, shell, tests"
     },
     {
       "id": "eng-reviewer",
@@ -206,7 +207,7 @@ var ROSTER={
       "emoji": "👁️",
       "color": "indigo",
       "vibe": "Reads the diff and ranks the defects. Writes nothing.",
-      "tools": "read, search"
+      "tools": "read, search (read-only)"
     },
     {
       "id": "analysis-data",
@@ -215,7 +216,7 @@ var ROSTER={
       "emoji": "🗃️",
       "color": "teal",
       "vibe": "Collects, cleans and summarises data reproducibly.",
-      "tools": "read, shell"
+      "tools": "read, shell, data, write"
     },
     {
       "id": "analysis-model",
@@ -224,7 +225,7 @@ var ROSTER={
       "emoji": "📐",
       "color": "teal",
       "vibe": "Stress-tests the reasoning until it breaks or holds.",
-      "tools": "read, write"
+      "tools": "read, write, structured analysis"
     },
     {
       "id": "design-ux",
@@ -233,7 +234,7 @@ var ROSTER={
       "emoji": "🧩",
       "color": "violet",
       "vibe": "Structure, states and interaction, including the ones nobody planned.",
-      "tools": "read, write"
+      "tools": "read, write, design assets"
     },
     {
       "id": "design-content",
@@ -242,7 +243,7 @@ var ROSTER={
       "emoji": "✍️",
       "color": "violet",
       "vibe": "Names, labels and copy, with the reasoning behind each word.",
-      "tools": "read, write"
+      "tools": "read, write, content"
     },
     {
       "id": "qa-tester",
@@ -251,7 +252,7 @@ var ROSTER={
       "emoji": "🧯",
       "color": "amber",
       "vibe": "Executes the checks and reproduces the failures.",
-      "tools": "read, shell"
+      "tools": "read, shell, tests"
     },
     {
       "id": "qa-verifier",
@@ -260,7 +261,7 @@ var ROSTER={
       "emoji": "✅",
       "color": "amber",
       "vibe": "Re-checks claimed fixes and disputed results, independently.",
-      "tools": "read, shell"
+      "tools": "read, shell, independent tests"
     },
     {
       "id": "docs-writer",
@@ -269,7 +270,7 @@ var ROSTER={
       "emoji": "📄",
       "color": "green",
       "vibe": "Drafts one scoped section from verified facts only.",
-      "tools": "read, write"
+      "tools": "read, write, document"
     },
     {
       "id": "docs-editor",
@@ -278,7 +279,7 @@ var ROSTER={
       "emoji": "🪶",
       "color": "green",
       "vibe": "Verifies and unifies the assembled document.",
-      "tools": "read, write"
+      "tools": "read, write, document, review"
     }
   ]
 };
@@ -620,7 +621,56 @@ var CSS=`
 @media (forced-colors:active){
   .dsh-tf-activity[data-live="true"]{color:var(--dsw-alias-label-primary);background-image:none;-webkit-background-clip:border-box;background-clip:border-box}
 }
-`;
+/* Quiet black system: elevation comes from token steps, never shadows. */
+.dsh-tf{
+  --dsw-alias-bg-base:black;
+  --dsw-alias-bg-layer-1:color-mix(in srgb,black 96%,white);
+  --dsw-alias-bg-layer-2:color-mix(in srgb,black 92%,white);
+  --dsw-alias-bg-layer-3:color-mix(in srgb,black 88%,white);
+  --dsw-alias-border-l1:rgba(255,255,255,.06);
+  --dsw-alias-border-l2:rgba(255,255,255,.1);
+  background:var(--dsw-alias-bg-base);
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:0;
+}
+.dsh-tf-title{font-size:14px;font-weight:600;letter-spacing:-.035em}
+.dsh-tf *,.dsh-tf *::before,.dsh-tf *::after{background-image:none!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important;animation:none!important}
+.dsh-tf :is(button,div,span,li,section){border-radius:4px!important}
+.dsh-tf .dsh-tf-dot,.dsh-tf .dsh-tf-taskdot,.dsh-tf .dsh-tf-cnode-dot{border-radius:50%!important}
+.dsh-tf .dsh-tf-progressbar,.dsh-tf .dsh-tf-progressfill{border-radius:2px!important}
+.dsh-tf-views,.dsh-tf-chip,.dsh-tf-notice,.dsh-tf-card,.dsh-tf-lane,
+.dsh-tf-rcard,.dsh-tf-rrow,.dsh-tf-rdet,.dsh-tf-crow,.dsh-tf-cesc,
+.dsh-tf-cnode,.dsh-tf-empty,.dsh-tf-auditrow{border-radius:4px}
+.dsh-tf-views{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}
+.dsh-tf-view{border-radius:3px}
+.dsh-tf-view[data-selected="true"]{box-shadow:none;background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-chip{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}
+.dsh-tf-card,.dsh-tf-rcard,.dsh-tf-rrow,.dsh-tf-crow,.dsh-tf-cesc,.dsh-tf-cnode{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}
+.dsh-tf-node[data-rank="root"] .dsh-tf-card,.dsh-tf-rcard[data-kind="lead"],.dsh-tf-rcard[data-kind="master"],.dsh-tf-crow[data-dominant="true"],.dsh-tf-cnode[data-contract="true"]{background:var(--dsw-alias-bg-layer-2)}
+.dsh-tf-role,.dsh-tf-rkind,.dsh-tf-cflag,.dsh-tf-level{border-radius:3px}
+.dsh-tf-avatar,.dsh-tf-rrow .dsh-tf-avatar{border-radius:4px}
+.dsh-tf-dot,.dsh-tf-taskdot,.dsh-tf-cnode-dot{border-radius:50%}
+.dsh-tf-progressbar,.dsh-tf-progressfill{border-radius:2px}
+.dsh-tf-progressfill{background:var(--dsw-alias-brand-primary)}
+.dsh-tf-progressfill::after,.dsh-tf-dot[data-status="running"]::after,.dsh-tf-edgeflow{display:none!important}
+.dsh-tf-activity[data-live="true"]{color:var(--dsw-alias-label-primary);background:none!important;animation:none!important}
+.dsh-tf-card,.dsh-tf-card::before,.dsh-tf-view,.dsh-tf-rdetail,.dsh-tf-rcard,.dsh-tf-node,.dsh-tf-edge,.dsh-tf-edgeflow,.dsh-tf-dot::after{animation:none!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important}
+.dsh-tf-card:hover,.dsh-tf-card:focus-visible{transform:none}
+.dsh-tf-card::before{display:none}
+.dsh-tf-edge{stroke-width:1}
+.dsh-tf-edge[data-state="running"]{stroke:var(--dsw-alias-brand-primary)}
+.dsh-tf-auditlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.dsh-tf-auditrow{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-tf-audithead{display:flex;align-items:center;gap:8px;min-width:0}
+.dsh-tf-auditactor{flex:none;font-size:10px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-auditname{min-width:0;flex:1;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-tf-auditstate{flex:none;font-size:10px;color:var(--dsw-alias-label-secondary)}
+.dsh-tf-auditstate[data-state="approved"],.dsh-tf-auditstate[data-state="completed"]{color:var(--dsw-alias-state-success-primary)}
+.dsh-tf-auditstate[data-state="rejected"],.dsh-tf-auditstate[data-state="failed"],.dsh-tf-auditstate[data-state="unavailable"]{color:var(--dsw-alias-state-error-primary)}
+.dsh-tf-auditdetail{margin:0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+@media (prefers-reduced-motion:no-preference){
+  .dsh-tf-card,.dsh-tf-view,.dsh-tf-rrow{transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease}
+}`;
 
 /** English dictionary; every visible string in the panel comes from here. */
 var en={
@@ -669,7 +719,19 @@ var en={
   "coord.graph.empty":"No tasks on the shared board yet.",
   "coord.graph.more":"{hidden} more task(s) hidden; showing the first {shown}.",
   "coord.graph.interface":"interface",
-  "level.badge":"L{level}",
+    "audit.title":"Action audit",
+  "audit.empty":"No tool or approval events in the current session history.",
+  "audit.note":"Reconstructed from persisted DSH session events. Approval grants apply once.",
+  "audit.state.running":"Running",
+  "audit.state.completed":"Completed",
+  "audit.state.failed":"Failed",
+  "audit.state.awaiting":"Awaiting approval",
+  "audit.state.approved":"Approved once",
+  "audit.state.rejected":"Rejected",
+  "audit.state.cancelled":"Cancelled",
+  "audit.state.unavailable":"Approval unavailable",
+  "audit.returned":"Returned",
+"level.badge":"L{level}",
   "root.name":"Master",
   "root.role":"Lead session",
   "role.continuable":"Agent",
@@ -758,7 +820,19 @@ var zh={
   "coord.graph.empty":"共享任务板上还没有任务。",
   "coord.graph.more":"另有 {hidden} 个任务未显示；仅显示前 {shown} 个。",
   "coord.graph.interface":"接口",
-  "level.badge":"L{level}",
+    "audit.title":"\u64cd\u4f5c\u5ba1\u8ba1",
+  "audit.empty":"\u5f53\u524d\u4f1a\u8bdd\u5386\u53f2\u4e2d\u6ca1\u6709\u5de5\u5177\u6216\u5ba1\u6279\u4e8b\u4ef6\u3002",
+  "audit.note":"\u6839\u636e DSH \u6301\u4e45\u5316\u4f1a\u8bdd\u4e8b\u4ef6\u91cd\u5efa\u3002\u5ba1\u6279\u4ec5\u5bf9\u5f53\u524d\u64cd\u4f5c\u751f\u6548\u4e00\u6b21\u3002",
+  "audit.state.running":"\u8fd0\u884c\u4e2d",
+  "audit.state.completed":"\u5df2\u5b8c\u6210",
+  "audit.state.failed":"\u5931\u8d25",
+  "audit.state.awaiting":"\u7b49\u5f85\u5ba1\u6279",
+  "audit.state.approved":"\u5df2\u6279\u51c6\u4e00\u6b21",
+  "audit.state.rejected":"\u5df2\u62d2\u7edd",
+  "audit.state.cancelled":"\u5df2\u53d6\u6d88",
+  "audit.state.unavailable":"\u5ba1\u6279\u4e0d\u53ef\u7528",
+  "audit.returned":"\u8fd4\u56de\u7ed3\u679c",
+"level.badge":"L{level}",
   "root.name":"主控",
   "root.role":"主会话",
   "role.continuable":"代理",
@@ -1016,7 +1090,7 @@ function emptyActivity(){
   // view reads them, and nothing else in the panel does. `messages` is bounded
   // so a long-running agent cannot grow it without limit; `messageCounts` keeps
   // the per-target totals exact even after the log has rolled.
-  return {tool:undefined,args:undefined,toolState:"none",text:undefined,turnOpen:false,failed:false,updatedAt:0,messages:[],messageCounts:Object.create(null)};
+  return {tool:undefined,args:undefined,toolState:"none",text:undefined,turnOpen:false,failed:false,updatedAt:0,messages:[],messageCounts:Object.create(null),audit:[]};
 }
 
 function shortText(text){
@@ -1068,10 +1142,61 @@ function recordPeerMessage(state,event){
   if(log.length>MAX_PEER_LOG)log.splice(0,log.length-MAX_PEER_LOG);
 }
 
+function auditResultExcerpt(message){
+  var outer=asArray(message===undefined||message===null?undefined:message.content);
+  var result=outer.length>0&&outer[0]!==undefined&&outer[0]!==null?outer[0]:{};
+  var content=result.content;
+  var blocks=asArray(content);
+  var text=typeof content==="string"?content:"";
+  for(var i=0;i<blocks.length;i++){
+    var block=blocks[i];
+    if(block!==undefined&&block!==null&&block.type==="text"&&isNonEmptyString(block.text)){text=block.text;break}
+  }
+  if(text==="")return "";
+  text=text.replace(/\b(api[_-]?key|token|password|secret|authorization)\b\s*[:=]\s*[^\s,;]+/gi,"$1=[redacted]");
+  return shortText(text);
+}
+function recordAuditEvent(state,event){
+  var type=event.type;
+  var data=event.data===undefined||event.data===null?{}:event.data;
+  var time=event.time||Date.now();
+  var audit=state.audit;
+  var message=data.message===undefined||data.message===null?{}:data.message;
+  var resultBlocks=asArray(message.content);
+  var resultBlock=resultBlocks.length>0&&resultBlocks[0]!==undefined&&resultBlocks[0]!==null?resultBlocks[0]:{};
+  var resultCallId=message.source&&message.source.callId!==undefined?message.source.callId:resultBlock.toolCallId;
+  var callId=data.callId===undefined?(resultCallId===undefined?undefined:String(resultCallId)):String(data.callId);
+  if(type==="tool/call"){
+    audit.push({key:"tool:"+(callId||time),kind:"tool",name:String(data.name||"tool"),detail:summarizeTool(data.name,data.arguments),state:"running",time:time,callId:callId});
+  }else if(type==="tool/result"){
+    var match=-1;
+    for(var i=audit.length-1;i>=0;i--){if(audit[i].kind==="tool"&&callId&&audit[i].callId===callId){match=i;break}}
+    if(match>=0){
+      audit[match].state=data.error!==undefined&&data.error!==null||resultBlock.isError===true?"failed":"completed";
+      audit[match].returned=auditResultExcerpt(message);
+      audit[match].time=time;
+    }
+  }else if(type==="approval/asked"){
+    var requestId=data.id===undefined?data.requestId:data.id;
+    audit.push({key:"approval:"+String(requestId||time),kind:"approval",requestId:requestId===undefined?undefined:String(requestId),name:String(data.toolName||"Action"),detail:shortText(data.reason||"Human approval requested."),state:"awaiting",time:time});
+  }else if(type==="approval/decided"){
+    var decisionId=data.id===undefined?data.requestId:data.id;
+    var outcome=String(data.outcome||"unavailable");
+    for(var j=audit.length-1;j>=0;j--){
+      if(audit[j].kind==="approval"&&((decisionId&&audit[j].requestId===String(decisionId))||(!decisionId&&audit[j].state==="awaiting"))){
+        audit[j].state=outcome==="allowed-once"?"approved":outcome==="rejected"?"rejected":outcome==="cancelled"?"cancelled":"unavailable";
+        audit[j].time=time;
+        break;
+      }
+    }
+  }
+  if(audit.length>MAX_AUDIT)audit.splice(0,audit.length-MAX_AUDIT);
+}
 function applyActivityEvent(state,event){
   if(event===undefined||event===null)return;
   var type=event.type;
   var data=event.data===undefined||event.data===null?{}:event.data;
+  recordAuditEvent(state,event);
   if(type==="tool/call"){
     state.tool=data.name;
     state.args=data.arguments;
@@ -1706,6 +1831,22 @@ function coordinationOf(model,store){
   };
 }
 
+/** Reconstruct the audit timeline from DSH's persisted Session events. */
+function auditOf(model,store){
+  var rows=[];
+  var sessions=coordinationSessionsOf(model);
+  for(var i=0;i<sessions.length;i++){
+    var session=sessions[i];
+    var state=store===undefined||store===null||typeof store.stateOf!=="function"?undefined:store.stateOf(session.id);
+    var events=state===undefined||state===null?[]:asArray(state.audit);
+    for(var j=0;j<events.length;j++){
+      var event=events[j];
+      if(event!==undefined&&event!==null)rows.push(Object.assign({actor:session.name},event));
+    }
+  }
+  rows.sort(function(a,b){return b.time-a.time});
+  return rows.slice(0,MAX_AUDIT);
+}
 /** The words that make a task's own text read as an interface. */
 var CONTRACT_WORDS=/\b(interface|contract|api|schema|protocol|hand-?off|handoff|boundary|between|expose|exposes|exposed|wire)\b/i;
 
@@ -2384,6 +2525,7 @@ function CoordinationView(props){
   var store=props.store;
   var coord=useMemo(function(){return coordinationOf(model,store)},[model,store]);
   var graph=useMemo(function(){return contractGraphOf(model.boardTasks)},[model.boardTasks]);
+  var audit=useMemo(function(){return auditOf(model,store)},[model,store]);
 
   var flowRows=coord.flow.map(function(row){
     var dominant=row.master&&coord.dominant;
@@ -2409,6 +2551,26 @@ function CoordinationView(props){
     ]},row.key);
   });
 
+  var auditRows=audit.map(function(row){
+    return jsxs("li",{className:"dsh-tf-auditrow",children:[
+      jsxs("div",{className:"dsh-tf-audithead",children:[
+        jsx("span",{className:"dsh-tf-auditactor",children:row.actor},"actor"),
+        jsx("span",{className:"dsh-tf-auditname",children:row.name},"name"),
+        jsx("span",{className:"dsh-tf-auditstate","data-state":row.state,children:t("audit.state."+row.state)},"state")
+      ]},"head"),
+      row.detail?jsx("p",{className:"dsh-tf-auditdetail",children:row.detail},"detail"):null,
+      row.returned?jsx("p",{className:"dsh-tf-auditdetail",children:t("audit.returned")+": "+row.returned},"returned"):null,
+      jsx("span",{className:"dsh-tf-ctime",children:clockOf(row.time)},"time")
+    ]},row.key);
+  });
+
+  var auditSection=jsxs("section",{className:"dsh-tf-csec",children:[
+    jsx("h3",{className:"dsh-tf-ctitle",children:t("audit.title")},"title"),
+    audit.length===0
+      ?jsx("p",{className:"dsh-tf-cnote",children:t("audit.empty")},"empty")
+      :jsx("ul",{className:"dsh-tf-auditlist",children:auditRows},"list"),
+    jsx("p",{className:"dsh-tf-cnote",children:t("audit.note")},"note")
+  ]},"audit");
   var flowSection=jsxs("section",{className:"dsh-tf-csec",children:[
     jsx("h3",{className:"dsh-tf-ctitle",children:t("coord.flow.title")},"title"),
     coord.dominant?jsx("p",{className:"dsh-tf-cnote",children:t(coord.allToMaster?"coord.flow.allMaster":"coord.flow.mostMaster")},"dominance"):null,
@@ -2438,7 +2600,7 @@ function CoordinationView(props){
       :null
   ]},"graphsection");
 
-  return jsxs("div",{className:"dsh-tf-coord",children:[flowSection,escalationSection,graphSection]},"coord");
+  return jsxs("div",{className:"dsh-tf-coord",children:[auditSection,flowSection,escalationSection,graphSection]},"coord");
 }
 
 /**
@@ -2766,3 +2928,5 @@ return {
 };
 
 }});
+
+[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

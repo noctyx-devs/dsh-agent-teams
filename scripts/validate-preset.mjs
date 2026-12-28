@@ -287,7 +287,28 @@ for (const member of members) {
   if (!claimed.has(member.id)) fail(`${member.id}: not reachable from any team lead`);
 }
 
-// 7. The master must not mount a second Agent Team service. It re-registers
+// 7. Role capability boundaries are intentional, not cosmetic persona prose.
+const pluginOf = (preset, id) => preset.plugins.find((plugin) => plugin.id === id);
+const requireAbsent = (presetId, pluginIds, label) => {
+  const preset = presets.find((item) => item.id === presetId);
+  if (!preset) return;
+  for (const pluginId of pluginIds) {
+    if (pluginOf(preset, pluginId)) fail(label + ': ' + presetId + ' must not mount ' + pluginId);
+  }
+};
+requireAbsent('research-scout', ['tool-cordis', 'tool-document', 'tool-schedule', 'present', 'tool-pwsh'], 'research capability boundary');
+requireAbsent('eng-reviewer', ['tool-bash', 'tool-pwsh', 'tool-schedule', 'tool-cordis', 'present', 'tool-document', 'tool-ask-user'], 'reviewer capability boundary');
+requireAbsent('docs-writer', ['tool-bash', 'tool-pwsh'], 'writer capability boundary');
+const reviewer = presets.find((item) => item.id === 'eng-reviewer');
+if (reviewer) {
+  const fsTool = pluginOf(reviewer, 'tool-fs');
+  if (!fsTool) fail('eng-reviewer: read-only review requires tool-fs for source reads');
+  else for (const key of ['write', 'edit', 'applyPatch']) if (fsTool.config?.[key] !== 'false') fail('eng-reviewer: tool-fs ' + key + ' must be explicitly false');
+  const prefix = pluginOf(reviewer, 'persona')?.config?.prefix ?? '';
+  if (!/strictly read-only/i.test(prefix) || /write the deliverable at the path/i.test(prefix)) fail('eng-reviewer: persona must promise read-only review and no file deliverable');
+}
+
+// 8. The master must not mount a second Agent Team service. It re-registers
 //    `agentTeams`, which the Host root already provides, and the resulting
 //    activation failure hides the preset from the picker.
 for (const preset of presets) {
@@ -295,7 +316,7 @@ for (const preset of presets) {
   if (team) fail(`${preset.id}: mounts @deepseek-ai/dsh-agent-team, which the Host root already provides`);
 }
 
-// 8. A row that injects a service the preset does not provide leaves the preset
+// 9. A row that injects a service the preset does not provide leaves the preset
 //    pending, which hides it from the picker. Known offenders are listed here
 //    because the inject metadata is not available without a DSH installation.
 const NEEDS_EXTERNAL_SERVICE = new Map([
@@ -310,7 +331,7 @@ for (const preset of presets) {
   }
 }
 
-// 9. Every non-empty line at column 0 must be a top-level `- insert:` row.
+// 10. Every non-empty line at column 0 must be a top-level `- insert:` row.
 //
 // This file is a list of `- insert:` entries, so nothing else belongs at
 // column 0. A line there that is not one is almost always a block scalar that
@@ -338,3 +359,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`\nOK — ${presets.length} presets, ${leads.length} teams, ${members.length} members, closed delegation graph.`);
+
+[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

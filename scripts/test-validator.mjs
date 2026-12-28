@@ -22,6 +22,21 @@ const source = readFileSync(PATCH, 'utf8').replace(/\r\n/g, '\n');
 
 const cases = [
   {
+    name: 'research scout regains a forbidden capability',
+    mutate: (text) => { const at=text.indexOf('id: research-scout'); const insertAt=text.indexOf('\n',text.indexOf('plugins:',at))+1; return text.slice(0,insertAt)+"          - id: tool-cordis\n            name: '@deepseek-ai/dsh-tool-cordis'\n"+text.slice(insertAt); },
+    expect: /research capability boundary: research-scout must not mount tool-cordis/,
+  },
+  {
+    name: 'engineering reviewer regains filesystem writes',
+    mutate: (text) => { const at=text.indexOf('id: eng-reviewer'); const start=text.indexOf('write: false',at); if(start<0) throw new Error('reviewer write:false missing'); return text.slice(0,start)+text.slice(start).replace('write: false','write: true'); },
+    expect: /eng-reviewer: tool-fs write must be explicitly false/,
+  },
+  {
+    name: 'documentation writer regains shell access',
+    mutate: (text) => { const at=text.indexOf('id: docs-writer'); const insertAt=text.indexOf('\n',text.indexOf('plugins:',at))+1; return text.slice(0,insertAt)+"          - id: tool-bash\n            name: '@deepseek-ai/dsh-tool-bash'\n"+text.slice(insertAt); },
+    expect: /writer capability boundary: docs-writer must not mount tool-bash/,
+  },
+  {
     name: 'master loses its allowlist',
     mutate: (text) => text.replace(
       /(allowedAgentPresets:\n(?:\s+- team-[a-z-]+\n)+)/,
@@ -151,3 +166,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(`OK — all ${cases.length} mutations were caught.`);
+
+[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

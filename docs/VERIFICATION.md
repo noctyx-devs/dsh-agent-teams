@@ -73,3 +73,15 @@ disappeared twice during development.
   prompt policy; nothing enforces them structurally.
 - **Market-plugin compatibility with the host this bundle targets.** Only one
   competing plugin names `0.3.0-rc.5` in its own matrix.
+
+## Current branch status (2026-12-28)
+
+The original activation result above is the pre-differentiation baseline. On the
+current rebuild branch, the preset graph, roster, embedded roster, eleven
+validator mutations, governance policy tests, and JavaScript syntax checks pass.
+The role-specific preset changes have **not** yet been checked in a running DSH
+instance, so visibility of all 19 presets in the native picker remains
+unverified. The native approval prompt and the Coordination audit projection
+also need a live-session check before release.
+
+[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

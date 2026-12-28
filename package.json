@@ -23,6 +23,7 @@
   },
   "files": [
     "index.js",
+    "governance.js",
     "client.js",
     "cordis.patch.yml",
     "roster.json",
@@ -34,8 +35,8 @@
   ],
   "icon": "./icon.svg",
   "scripts": {
-    "validate": "node scripts/validate-preset.mjs && node scripts/validate-roster.mjs",
-    "test": "node scripts/test-validator.mjs"
+    "validate": "node scripts/validate-preset.mjs && node scripts/validate-roster.mjs && node scripts/sync-roster.mjs && node --check client.js && node --check index.js && node --check governance.js",
+    "test": "node scripts/test-validator.mjs && node scripts/test-governance.mjs"
   },
   "engines": {
     "dsh": "^0.3.0-rc.5"
@@ -68,3 +69,5 @@
   },
   "homepage": "https://github.com/talha-ksh/dsh-agent-teams#readme"
 }
+
+[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

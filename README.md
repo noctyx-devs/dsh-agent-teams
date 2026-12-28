@@ -41,8 +41,9 @@ This bundle fixes that in the **persona layer**, not the plugin layer:
   settle it → decide only scope/priority/plan-of-record → escalate to the user
   only for genuinely user-owned decisions.
 
-No custom plugin is required. DSH 0.3.0-rc.5 already provides every tool this
-needs; the presets were simply not telling the agents to use them.
+The delegation graph and task board remain native DSH capabilities. This package
+adds the role-specific tool boundaries, a host-side approval policy, and a
+session-backed action audit in the right-sidebar Coordination view.
 
 ---
 
@@ -120,6 +121,21 @@ two teams editing the same file.
 
 ---
 
+## Governance and audit
+
+- Tool visibility is differentiated by role; the engineering reviewer is
+  read-only and the documentation writer has no shell.
+- Destructive operations, protected configuration/credential files, and
+  destructive shell commands pass through DSH's native one-shot approval gate.
+  Missing approval support fails closed.
+- The Coordination view includes recent tool-call/result and approval history
+  from DSH's persisted Session events.
+
+See [docs/GOVERNANCE.md](docs/GOVERNANCE.md) for the policy matrix and boundaries.
+Task-board writeScopes are still advisory, not per-task filesystem locks, and
+the in-app preset-authoring flow remains future work.
+
+---
 ## Limits worth knowing
 
 | Limit | Value | Source |
@@ -230,3 +246,5 @@ Not yet implemented, and the reasons are documented in the issue tracker:
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]
