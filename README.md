@@ -15,6 +15,12 @@ two sibling agents exchanged messages directly without touching the root. See
 [docs/VERIFICATION.md](docs/VERIFICATION.md) for the transcript, and for the
 claims that remain unverified.
 
+**Working on this repository?** Read [CONTEXT.md](CONTEXT.md) first. It records the
+architecture, the hard invariants that have already caused outages, every known
+limitation, the verified-versus-unverified split, and the decided roadmap. The
+competitive research behind it is in [docs/COMPETITOR-RESEARCH.md](docs/COMPETITOR-RESEARCH.md)
+and [docs/MARKET-SCAN.md](docs/MARKET-SCAN.md).
+
 ---
 
 ## Why this exists
