@@ -61,10 +61,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/noctyx-devs/dsh-agent-teams.git"
+    "url": "git+https://github.com/talha-ksh/dsh-agent-teams.git"
   },
   "bugs": {
-    "url": "https://github.com/noctyx-devs/dsh-agent-teams/issues"
+    "url": "https://github.com/talha-ksh/dsh-agent-teams/issues"
   },
-  "homepage": "https://github.com/noctyx-devs/dsh-agent-teams#readme"
+  "homepage": "https://github.com/talha-ksh/dsh-agent-teams#readme"
 }
