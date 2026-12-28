@@ -335,6 +335,27 @@ activate is still registered — it is simply filtered out of the picker.
 
 ## 13. The standard to aim for
 
+### Recommended defaults if the UI questions go unanswered
+
+Five UI decisions were offered to the user as explicit options and were skipped.
+They are not blockers. If no answer arrives, these are the defaults to build to,
+with the reasoning — treat them as a starting position, not a mandate, and change
+them if the user says otherwise.
+
+| Question | Default | Why |
+|---|---|---|
+| **Role differentiation** | Per-role tool allowlists, starting with the obvious cuts | The measured gap is real and this is the only change that closes it. Start with: a scout loses `tool-cordis`, `tool-document`, `tool-schedule`, `present` and `tool-pwsh`; `eng-reviewer` becomes read-only (no `tool-bash`, `tool-pwsh`, `tool-fs` write); a writer loses the shell. Smallest blast radius, largest gain in clarity. Model routing is deliberately **not** bundled in — it changes cost and latency on every delegation and needs real-session testing first. |
+| **Panel layout** | Keep the four tabs | Zero new chrome, the tabs already work, and the alternative (a nested switcher or a split surface) adds a control for a problem not yet observed. If the Coordination tab's three stacked sections prove cramped, the fix is panel width, not more tabs. |
+| **Roster card content** | Avatar, name, remit, and live status; tools and spawns only on expand | The remit is what makes a roster informative rather than a name list. Tools and spawns are the density cost, and they are the first thing to shed when the list grows — so they belong behind expansion rather than on every card. |
+| **Density rule** | Live expanded, everything else collapsed to one line | Already built. It answers "what is happening" without hiding "what can I ask for", and it degrades gracefully as the roster grows. |
+| **Avatars** | Keep emoji on a tinted tile | Colour already encodes the team, so the emoji only has to encode the role. Monograms would make two roles indistinguishable without reading the label; custom SVG glyphs are the most work and risk looking inconsistent. |
+
+**One caution for whoever implements role differentiation:** every preset in this
+bundle currently has a persona row that describes its role. If tools are removed
+from a preset, check the persona does not still tell that agent to use them — a
+persona promising a tool it no longer holds produces a model that tries, fails,
+and burns a turn. `validate-preset.mjs` is the place to add a check for this.
+
 The user's words: *"I just want this one plugin to be perfect and the best."*
 
 On the current evidence that means, in order:
