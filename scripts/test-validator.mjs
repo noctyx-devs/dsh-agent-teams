@@ -37,6 +37,16 @@ const cases = [
     expect: /writer capability boundary: docs-writer must not mount tool-bash/,
   },
   {
+    name: 'a leaf gains the master-only role-authoring tools',
+    mutate: (text) => {
+      const marker = 'id: research-scout';
+      const at = text.indexOf(marker);
+      if (at < 0) throw new Error('research-scout not found');
+      const insertAt = text.indexOf('\n', text.indexOf('plugins:', at)) + 1;
+      return text.slice(0, insertAt) + "          - id: team-authoring\n            name: '@noctyx-devs/dsh-agent-teams/authoring'\n" + text.slice(insertAt);
+    },
+    expect: /Agent Teams authoring must not be mounted outside the master/,
+  },  {
     name: 'master loses its allowlist',
     mutate: (text) => text.replace(
       /(allowedAgentPresets:\n(?:\s+- team-[a-z-]+\n)+)/,
@@ -166,5 +176,3 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(`OK — all ${cases.length} mutations were caught.`);
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

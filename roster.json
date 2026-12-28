@@ -1,6 +1,6 @@
 {
   "$schema": "./roster.schema.json",
-  "comment": "The roster metadata the UI renders. Colour encodes the team, so a member's hue identifies its parent at a glance; the emoji encodes the role. Every colour is a muted value that sits inside the Minimal Dark palette rather than competing with it.",
+  "comment": "The static roster metadata rendered by the UI. Team and palette keys remain available for grouping and authoring, while the panel deliberately uses neutral monograms and one restrained accent instead of emoji or per-team colour chrome.",
   "palette": {
     "steel": "#a8bddf",
     "blue": "#7fa8d9",
@@ -18,7 +18,7 @@
       "emoji": "🧭",
       "color": "steel",
       "vibe": "Routes the work, sets the contracts, integrates what survives verification.",
-      "tools": "read, search, web, task board, delegation",
+      "tools": "read, search, web, task board, delegation, role authoring",
       "spawns": [
         "team-research",
         "team-engineering",
@@ -216,5 +216,3 @@
     }
   ]
 }
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

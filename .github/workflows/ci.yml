@@ -24,16 +24,26 @@ jobs:
       - name: Verify embedded roster
         run: node scripts/sync-roster.mjs
 
-      - name: Prove validators reject broken graphs
+      - name: Test closed delegation and role capability boundaries
         run: node scripts/test-validator.mjs
 
-      - name: Test governance policy and approval hook
+      - name: Test governance and native approval decisions
         run: node scripts/test-governance.mjs
+
+      - name: Test custom role and delegation draft rules
+        run: node scripts/test-authoring.mjs
+
+      - name: Test confirmation, configEditor writes, cancellation and reload lifecycle
+        run: node scripts/test-authoring-host.mjs
+
+      - name: Verify exact client module registration envelope
+        run: node scripts/test-client-envelope.mjs
 
       - name: Check JavaScript syntax
         run: |
           node --check client.js
           node --check index.js
           node --check governance.js
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]
+          node --check authoring.js
+          node --check authoring-core.js
+          node --check roster-meta.js

@@ -85,7 +85,7 @@ var ROSTER={
       "emoji": "🧭",
       "color": "steel",
       "vibe": "Routes the work, sets the contracts, integrates what survives verification.",
-      "tools": "read, search, web, task board, delegation",
+      "tools": "read, search, web, task board, delegation, role authoring",
       "spawns": [
         "team-research",
         "team-engineering",
@@ -437,7 +437,7 @@ var CSS=`
 /* Members sit beneath their lead, indented and ruled off from it. */
 .dsh-tf-rmembers{list-style:none;margin:0 0 0 4px;padding:2px 0 0 13px;display:flex;flex-direction:column;gap:6px;border-left:1px solid var(--dsw-alias-border-l1)}
 .dsh-tf-rmember{margin:0;display:flex;min-width:0}
-/* The avatar tile: a 28px square tinted with the agent's team colour. */
+/* The avatar tile: a neutral monogram tile, not an emoji or team-colour badge. */
 .dsh-tf-avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-bg-layer-2);line-height:1}
 .dsh-tf-avatarglyph{font-size:15px;line-height:1}
 .dsh-tf-rbody{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
@@ -445,6 +445,7 @@ var CSS=`
 .dsh-tf-rname{font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-tf-rcard[data-kind="lead"] .dsh-tf-rname{font-size:12.5px}
 .dsh-tf-rcard[data-kind="master"] .dsh-tf-rname{font-size:14px;font-weight:700}
+.dsh-tf-rrefresh{margin-left:auto;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;padding:3px 7px;border-radius:4px;cursor:pointer}.dsh-tf-rrefresh:hover,.dsh-tf-rrefresh:focus-visible{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .dsh-tf-rkind{flex:none;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-size:9.5px;line-height:15px;letter-spacing:.05em;text-transform:uppercase}
 /* Live: the same dot and status colours the diagram already uses. */
 .dsh-tf-rlive{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex:none;font-size:10.5px}
@@ -634,13 +635,14 @@ var CSS=`
   letter-spacing:0;
 }
 .dsh-tf-title{font-size:14px;font-weight:600;letter-spacing:-.035em}
+.dsh-tf{--dsw-alias-brand-primary:rgb(181 158 124)}
+.dsh-tf-rcard,.dsh-tf-rrow{border-left-color:var(--dsw-alias-brand-primary)}
 .dsh-tf *,.dsh-tf *::before,.dsh-tf *::after{background-image:none!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important;animation:none!important}
-.dsh-tf :is(button,div,span,li,section){border-radius:4px!important}
 .dsh-tf .dsh-tf-dot,.dsh-tf .dsh-tf-taskdot,.dsh-tf .dsh-tf-cnode-dot{border-radius:50%!important}
 .dsh-tf .dsh-tf-progressbar,.dsh-tf .dsh-tf-progressfill{border-radius:2px!important}
 .dsh-tf-views,.dsh-tf-chip,.dsh-tf-notice,.dsh-tf-card,.dsh-tf-lane,
 .dsh-tf-rcard,.dsh-tf-rrow,.dsh-tf-rdet,.dsh-tf-crow,.dsh-tf-cesc,
-.dsh-tf-cnode,.dsh-tf-empty,.dsh-tf-auditrow{border-radius:4px}
+.dsh-tf-cnode,.dsh-tf-empty,.dsh-tf-auditrow{border-radius:4px!important}
 .dsh-tf-views{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}
 .dsh-tf-view{border-radius:3px}
 .dsh-tf-view[data-selected="true"]{box-shadow:none;background:var(--dsw-alias-bg-layer-2)}
@@ -692,6 +694,7 @@ var en={
   "roster.aria":"Agent roster",
   "roster.summary":"{teams} teams · {members} members",
   "roster.live":"{live} live now",
+  "roster.refresh":"Refresh",
   "roster.kind.master":"Master",
   "roster.kind.lead":"Lead",
   "roster.kind.member":"Member",
@@ -793,6 +796,7 @@ var zh={
   "roster.aria":"代理名册",
   "roster.summary":"{teams} 个团队 · {members} 名成员",
   "roster.live":"{live} 个运行中",
+  "roster.refresh":"Refresh",
   "roster.kind.master":"主控",
   "roster.kind.lead":"负责人",
   "roster.kind.member":"成员",
@@ -1692,8 +1696,8 @@ function hexToRgba(hex,alpha){
  * array, so the view never re-sorts what the data says.
  * @returns `{master, teams, members, total}`.
  */
-function rosterGroups(){
-  var agents=asArray(ROSTER.agents);
+function rosterGroups(sourceAgents){
+  var agents=asArray(sourceAgents===undefined?ROSTER.agents:sourceAgents);
   var master;
   var leads=[];
   var members=0;
@@ -1713,6 +1717,113 @@ function rosterGroups(){
     };
   });
   return {master:master,teams:teams,members:members,total:agents.length};
+}
+
+function decodeRosterMetadataPayload(payload){
+  if(typeof payload!=="string"||payload==="")return undefined;
+  try{
+    var binary=atob(payload);
+    var bytes=new Uint8Array(binary.length);
+    for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    var value=JSON.parse(new TextDecoder("utf-8").decode(bytes));
+    return value!==null&&typeof value==="object"&&!Array.isArray(value)?value:undefined;
+  }catch(error){return undefined}
+}
+
+/** Read the roster metadata embedded in one declarative preset's YAML. */
+function rosterMetadataFromYaml(content){
+  var lines=String(content||"").split(/\r?\n/);
+  for(var i=0;i<lines.length;i++){
+    var row=lines[i].match(/^(\s*)-\s+id:\s*agent-teams-roster-meta\s*$/);
+    if(!row)continue;
+    var rowIndent=row[1].length;
+    var nameOK=false;
+    var payload;
+    for(var j=i+1;j<lines.length;j++){
+      var indent=(lines[j].match(/^\s*/)||[""])[0].length;
+      if(lines[j].trim()!==""&&indent<=rowIndent&&/^\s*-\s+id:/.test(lines[j]))break;
+      if(/name:\s*['"]?@noctyx-devs\/dsh-agent-teams\/roster-meta['"]?\s*$/.test(lines[j].trim()))nameOK=true;
+      var match=lines[j].trim().match(/^payload:\s*['"]?([A-Za-z0-9+/]+={0,2})['"]?\s*$/);
+      if(match)payload=match[1];
+    }
+    if(nameOK&&payload)return decodeRosterMetadataPayload(payload);
+  }
+  return undefined;
+}
+
+/** Read allowedAgentPresets from a rendered preset composition, if it delegates. */
+function rosterSpawnsFromYaml(content){
+  var lines=String(content||"").split(/\r?\n/);
+  var rowIndent=-1,allowIndent=-1,inside=false,found=false,spawns=[];
+  for(var i=0;i<lines.length;i++){
+    var row=lines[i].match(/^(\s*)-\s+id:\s*['"]?([A-Za-z0-9_-]+)['"]?\s*$/);
+    if(row){
+      var indent=row[1].length;
+      if(inside&&indent<=rowIndent)break;
+      if(row[2]==="tool-subagent"){inside=true;found=true;rowIndent=indent}
+      continue;
+    }
+    if(!inside)continue;
+    var allowed=lines[i].match(/^(\s*)allowedAgentPresets:\s*$/);
+    if(allowed){allowIndent=allowed[1].length;continue}
+    if(allowIndent<0)continue;
+    var item=lines[i].match(/^(\s*)-\s+([A-Za-z0-9_-]+)\s*$/);
+    if(item&&item[1].length>allowIndent){spawns.push(item[2]);continue}
+    if(lines[i].trim()!==""&&/^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(lines[i].trim())){
+      var keyIndent=(lines[i].match(/^\s*/)||[""])[0].length;
+      if(keyIndent<=allowIndent)allowIndent=-1;
+    }
+  }
+  return found?spawns:undefined;
+}
+
+/**
+ * Merge custom role metadata with the shipped roster and refresh delegation
+ * edges from DSH's authoritative preset definitions.
+ */
+async function loadRegistryRoster(remote){
+  if(!remote||!remote.agentPresets||typeof remote.agentPresets.list!=="function")return undefined;
+  var listed=await remote.agentPresets.list();
+  if(!listed||listed.ok!==true||!listed.value||!Array.isArray(listed.value.presets))return undefined;
+  var presets=listed.value.presets;
+  var byId=Object.create(null);
+  var agents=asArray(ROSTER.agents).map(function(agent){
+    var copy=Object.assign({},agent);
+    byId[agent.id]=copy;
+    return copy;
+  });
+  var readRows=presets.filter(function(preset){
+    if(preset===undefined||preset===null||preset.broken)return false;
+    var shipped=byId[preset.id];
+    return shipped===undefined||shipped.kind==="master"||shipped.kind==="lead";
+  });
+  var results=await Promise.all(readRows.map(async function(preset){
+    try{
+      var doc=await remote.agentPresets.read(preset.id);
+      if(!doc||doc.ok!==true||!doc.value||typeof doc.value.content!=="string")return undefined;
+      return {preset:preset,content:doc.value.content};
+    }catch(error){return undefined}
+  }));
+  for(var i=0;i<results.length;i++){
+    var result=results[i];
+    if(!result)continue;
+    var id=result.preset.id;
+    var spawns=rosterSpawnsFromYaml(result.content);
+    if(byId[id]!==undefined){
+      if(spawns!==undefined)byId[id].spawns=spawns;
+      continue;
+    }
+    var metadata=rosterMetadataFromYaml(result.content);
+    if(!metadata||metadata.id!==id||!metadata.kind||!metadata.team)continue;
+    var dynamic=Object.assign({},metadata,{
+      name:result.preset.name||metadata.name,
+      description:result.preset.description||metadata.description
+    });
+    if(dynamic.kind==="lead")dynamic.spawns=spawns===undefined?[]:spawns;
+    agents.push(dynamic);
+    byId[id]=dynamic;
+  }
+  return agents;
 }
 
 /**
@@ -2187,23 +2298,24 @@ function FlowView(props){
 }
 
 /**
- * One agent's avatar: the emoji on a tile tinted with its team's colour.
+ * One agent's avatar: a compact monogram on a neutral tile.
  *
- * Colour encodes the team, so a member's tile is the same hue as its lead's.
+ * The panel uses a neutral monogram tile and a single shared accent.
  * The hex never reaches CSS: `hexToRgba` resolves it to `rgba()` here, because
  * `color-mix()` is not guaranteed. The glyph is hidden from assistive
  * technology, since the card's own text already names the agent.
  */
-function RosterAvatar(props){
-  var tint=hexToRgba(rosterPalette[props.color],AVATAR_TINT_ALPHA);
-  var edge=hexToRgba(rosterPalette[props.color],AVATAR_EDGE_ALPHA);
-  // An unparseable colour leaves the tile on the panel's own tokens.
-  var style=tint===undefined?undefined:{background:tint,borderColor:edge};
-  return jsx("span",{className:"dsh-tf-avatar",style:style,children:
-    jsx("span",{className:"dsh-tf-avatarglyph","aria-hidden":true,children:props.emoji},"glyph")
-  },"avatar");
+function rosterMonogram(value){
+  var words=String(value===undefined||value===null?"":value).trim().split(/[\s-]+/).filter(Boolean);
+  if(words.length===0)return "AT";
+  return words.slice(0,2).map(function(word){return word.charAt(0)}).join("").toUpperCase();
 }
 
+function RosterAvatar(props){
+  return jsx("span",{className:"dsh-tf-avatar",children:
+    jsx("span",{className:"dsh-tf-avatarglyph","aria-hidden":true,children:rosterMonogram(props.name||props.id)},"glyph")
+  },"avatar");
+}
 /**
  * The cost and duration readout: what one agent cost in wall-clock and tokens.
  *
@@ -2274,9 +2386,7 @@ function RosterCard(props){
   var t=props.t;
   var live=props.live;
   var kind=entry.kind;
-  var accent=hexToRgba(rosterPalette[entry.color],AVATAR_EDGE_ALPHA);
   var style={animationDelay:(props.delay===undefined?0:props.delay)+"ms"};
-  if(accent!==undefined)style["--dsh-tf-team"]=accent;
   var status=live===undefined?undefined:live.status;
   var duration=live===undefined?undefined:activityDuration(live.timing,status,props.now);
   var openState=useState(false);
@@ -2295,7 +2405,7 @@ function RosterCard(props){
     children:open?t("roster.details.hide"):t("roster.details")
   },"details");
   return jsxs("article",{className:"dsh-tf-rcard","data-kind":kind,"data-open":open?"true":"false",style:style,children:[
-    jsx(RosterAvatar,{color:entry.color,emoji:entry.emoji},"avatar"),
+    jsx(RosterAvatar,{name:entry.name,id:entry.id},"avatar"),
     jsxs("div",{className:"dsh-tf-rbody",children:[
       jsxs("div",{className:"dsh-tf-rnameline",children:[
         jsx("span",{className:"dsh-tf-rname",title:entry.id,children:entry.id},"name"),
@@ -2326,9 +2436,7 @@ function RosterEntry(props){
   if(live!==undefined){
     return jsx(RosterCard,{entry:entry,live:live,usage:props.usage,t:t,now:props.now,delay:props.delay},"card");
   }
-  var accent=hexToRgba(rosterPalette[entry.color],AVATAR_EDGE_ALPHA);
   var style={animationDelay:(props.delay===undefined?0:props.delay)+"ms"};
-  if(accent!==undefined)style["--dsh-tf-team"]=accent;
   return jsxs("div",{className:"dsh-tf-rentry","data-open":open?"true":"false",style:style,children:[
     jsxs("button",{
       type:"button",
@@ -2337,7 +2445,7 @@ function RosterEntry(props){
       title:t(open?"roster.collapse":"roster.expand",{name:entry.id}),
       onClick:function(){setOpen(!open)},
       children:[
-        jsx(RosterAvatar,{color:entry.color,emoji:entry.emoji},"avatar"),
+        jsx(RosterAvatar,{name:entry.name,id:entry.id},"avatar"),
         jsxs("span",{className:"dsh-tf-rrownames",children:[
           jsx("span",{className:"dsh-tf-rname",title:entry.id,children:entry.id},"name"),
           jsx("span",{className:"dsh-tf-rkind",children:t("roster.kind."+entry.kind)},"kind")
@@ -2363,8 +2471,8 @@ function RosterView(props){
   var model=props.model;
   var t=props.t;
   var now=props.now;
-  var groups=useMemo(function(){return rosterGroups()},[]);
-  var agents=asArray(ROSTER.agents);
+  var agents=asArray(props.agents===undefined?ROSTER.agents:props.agents);
+  var groups=useMemo(function(){return rosterGroups(agents)},[agents]);
   // Live status is looked up by id in the model the diagram reads. A roster
   // entry with no Session in this panel has no card data, and shows no status.
   var liveById=useMemo(function(){
@@ -2390,10 +2498,11 @@ function RosterView(props){
     return value;
   };
 
-  var head=jsxs("p",{className:"dsh-tf-rosterhead",children:[
+  var head=jsxs("div",{className:"dsh-tf-rosterhead",children:[
     jsx("span",{children:t("roster.summary",{teams:groups.teams.length,members:groups.members})},"summary"),
     jsx("span",{className:"dsh-tf-rsep","aria-hidden":true,children:"·"},"sep"),
-    jsx("b",{children:t("roster.live",{live:live})},"live")
+    jsx("b",{children:t("roster.live",{live:live})},"live"),
+    jsx("button",{type:"button",className:"dsh-tf-rrefresh",onClick:props.onRefresh,children:t("roster.refresh")},"refresh")
   ]},"head");
 
   var master=groups.master;
@@ -2664,9 +2773,21 @@ function TeamsFlowPanel(props){
   var state=useState(function(){return Date.now()});
   var now=state[0];
   var setNow=state[1];
+  var rosterState=useState(ROSTER.agents);
+  var rosterAgents=rosterState[0];
+  var setRosterAgents=rosterState[1];
+  var rosterRefreshState=useState(0);
+  var rosterRefresh=rosterRefreshState[0];
+  var setRosterRefresh=rosterRefreshState[1];
   var viewState=useState(VIEW_TREE);
   var view=viewState[0];
   var setView=viewState[1];
+  useEffect(function(){
+    if(view!==VIEW_ROSTER)return undefined;
+    var active=true;
+    loadRegistryRoster(props.remote).then(function(agents){if(active&&Array.isArray(agents))setRosterAgents(agents)}).catch(function(){});
+    return function(){active=false};
+  },[view,props.remote,rosterRefresh]);
   // A DOM id per mounted panel: retained panes for other Sessions stay in the
   // document, so a fixed id would be duplicated.
   var idRef=useRef(0);
@@ -2724,7 +2845,7 @@ function TeamsFlowPanel(props){
       head,
       jsx("div",{className:"dsh-tf-diagram",id:base+"-diagram",role:"tabpanel","aria-labelledby":base+"-view-"+view,children:
         view===VIEW_ROSTER
-          ?jsx(RosterView,{model:model,t:t,now:now},"roster")
+          ?jsx(RosterView,{model:model,t:t,now:now,agents:rosterAgents,onRefresh:function(){setRosterRefresh(function(value){return value+1})}},"roster")
           :view===VIEW_COORD
             ?jsx(CoordinationView,{model:model,store:props.activityStore,t:t},"coord")
           :emptyNotice
@@ -2756,7 +2877,7 @@ function TeamsFlowPanel(props){
 
   var diagram=jsxs("div",{className:"dsh-tf-diagram",id:base+"-diagram",role:"tabpanel","aria-labelledby":base+"-view-"+view,children:[
     view===VIEW_ROSTER
-      ?jsx(RosterView,{model:model,t:t,now:now},"roster")
+      ?jsx(RosterView,{model:model,t:t,now:now,agents:rosterAgents,onRefresh:function(){setRosterRefresh(function(value){return value+1})}},"roster")
       :view===VIEW_COORD
         ?jsx(CoordinationView,{model:model,store:props.activityStore,t:t},"coord")
         :view===VIEW_FLOW
@@ -2790,7 +2911,7 @@ function TeamsFlowIcon(props){
  * ------------------------------------------------------------------ */
 
 return {
-  inject:["slots","locale","sidebarRightTabs","sidebarRight","sessions","uiSession","uiSession.sessionStatus","uiWorkspace"],
+  inject:["slots","locale","sidebarRightTabs","sidebarRight","sessions","uiSession","uiSession.sessionStatus","uiWorkspace","remote"],
   apply:function(ctx){
     var t=ctx.locale.bind(NS);
     // A load marker: lets a support session confirm this exact build reached
@@ -2869,6 +2990,7 @@ return {
             // per Session. It is the same store the activity lines come from, so
             // no second stream is opened for it.
             activityStore:store===undefined||store===null?null:store,
+            remote:ctx.remote,
             onOpen:openTeam,
             onOpenRoot:openRoot
           };
@@ -2928,5 +3050,3 @@ return {
 };
 
 }});
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

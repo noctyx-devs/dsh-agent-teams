@@ -133,7 +133,24 @@ two teams editing the same file.
 
 See [docs/GOVERNANCE.md](docs/GOVERNANCE.md) for the policy matrix and boundaries.
 Task-board writeScopes are still advisory, not per-task filesystem locks, and
-the in-app preset-authoring flow remains future work.
+custom roles can be drafted and confirmed in chat; their roster records are read from DSH's preset registry.
+
+---
+## Creating custom roles
+
+The master exposes two tools for role growth:
+
+- agent_teams_draft_role drafts a role from a known-good preset of the same
+  kind, removes delegation by default, checks persona/tool consistency and
+  shows the preset row plus roster entry in one native approval card. On
+  approval, DSH's configEditor inserts the profile row and reconciles it.
+- agent_teams_authorize_role is a separate second approval. It adds exactly
+  one child id to its declared parent's allowedAgentPresets and updates the
+  parent's delegation-boundary text. A role cannot be spawned before this.
+
+The authoring tools are mounted only on the master. Members cannot author
+roles or widen their own delegation boundary. If configEditor is unavailable
+in the active profile, the tool reports the missing service explicitly.
 
 ---
 ## Limits worth knowing
@@ -246,5 +263,3 @@ Not yet implemented, and the reasons are documented in the issue tracker:
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

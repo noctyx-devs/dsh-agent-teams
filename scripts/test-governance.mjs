@@ -50,4 +50,3 @@ assert.equal(delegated, false);
 console.log("pass  host hook delegates safe calls and gates destructive calls");
 console.log("OK — " + (cases.length + 1) + " governance policy cases passed.");
 
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

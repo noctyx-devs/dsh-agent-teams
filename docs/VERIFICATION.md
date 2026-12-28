@@ -76,12 +76,19 @@ disappeared twice during development.
 
 ## Current branch status (2026-12-28)
 
-The original activation result above is the pre-differentiation baseline. On the
-current rebuild branch, the preset graph, roster, embedded roster, eleven
-validator mutations, governance policy tests, and JavaScript syntax checks pass.
-The role-specific preset changes have **not** yet been checked in a running DSH
-instance, so visibility of all 19 presets in the native picker remains
-unverified. The native approval prompt and the Coordination audit projection
-also need a live-session check before release.
+The original activation result above is the pre-differentiation baseline. The
+current branch passes the 19-preset closed-graph validator, roster and embedded
+roster sync, 12 negative graph/capability mutations, 13 governance policy cases,
+10 authoring-core cases, the simulated host authoring lifecycle, the client
+envelope test, and JavaScript syntax checks.
 
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]
+The authoring host simulation verifies the native approval request shape,
+draft cancellation, configEditor insert/reconcile, embedded roster consistency,
+a separate rejected delegation request, and the one-edge approved update.
+It is not a substitute for a live DSH profile.
+
+Still unverified in a running DSH 0.3.0-rc.5 desktop profile: activation and
+native picker visibility of all 19 shipped presets after role cuts, custom
+profile-row activation after configEditor insert, the native approval card,
+the remote dynamic roster read, and the live Coordination audit projection.
+Those runtime checks remain release gates.

@@ -246,6 +246,17 @@ if (!master) {
   }
 }
 
+// Authoring and delegation approval belong to the master only. They must not
+// be visible to team leads or leaves.
+const authoringId = 'team-authoring';
+const authoringName = '@noctyx-devs/dsh-agent-teams/authoring';
+const authoringRows = presets.filter((preset) => preset.plugins.some((plugin) => plugin.id === authoringId || plugin.name === authoringName));
+if (!authoringRows.some((preset) => preset.id === 'lead-orchestrator')) {
+  fail('master: missing the master-only Agent Teams authoring plugin');
+}
+for (const preset of authoringRows) {
+  if (preset.id !== 'lead-orchestrator') fail(preset.id + ': Agent Teams authoring must not be mounted outside the master');
+}
 // 5. Each team lead spawns exactly its own members, and no member can spawn.
 const members = presets.filter((p) => p.id !== 'lead-orchestrator' && !EXPECTED_TEAMS.includes(p.id));
 const leads = presets.filter((p) => EXPECTED_TEAMS.includes(p.id));
@@ -359,5 +370,3 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`\nOK — ${presets.length} presets, ${leads.length} teams, ${members.length} members, closed delegation graph.`);
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

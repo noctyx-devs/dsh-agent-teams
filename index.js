@@ -14,4 +14,3 @@ export function apply(ctx) {
   });
 }
 
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]

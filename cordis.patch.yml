@@ -85,6 +85,17 @@
                 - A workstream is not verified on a lead's summary alone. Require the independent check and its evidence before you report it as done.
                 - The shared board is the plan of record; do not also run a parallel plan with timeline_tasks.
                 - Escalate to the user only for user-owned decisions.
+
+                ## Custom role authoring
+
+                When the user asks to create a specialist role, use the Agent Teams authoring tools rather than writing YAML or editing files.
+                - A custom member must name an existing team lead as its parent; a custom lead must name the master.
+                - Choose a base preset of the same role kind. Start from its composition and only remove tools; never add tools or widen plugin configuration.
+                - Draft the role with a custom-prefixed id, concise name and description, a capability-accurate persona, a remit, and a valid team/color for new leads.
+                - Call agent_teams_draft_role. The native confirmation card previews the complete preset row and embedded roster entry. Do not repeat or bypass that confirmation.
+                - A created role is deliberately not spawnable. Never call agent_teams_authorize_role automatically.
+                - Only when the user separately asks to make the role spawnable, call agent_teams_authorize_role. Its second approval changes exactly one parent allowedAgentPresets edge.
+                - If configEditor is unavailable, explain that the profile needs the configEditor service. Never patch cordis.patch.yml by hand.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -166,6 +177,8 @@
               searchTimeoutMs: 60000
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: team-authoring
+            name: '@noctyx-devs/dsh-agent-teams/authoring'
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
@@ -1791,5 +1804,3 @@
               allowParallelInProgress: true
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
-
-[executed on device: DESKTOP-ID0FINK (0a0098c4-e591-481f-9230-e5341aae73e2)]
